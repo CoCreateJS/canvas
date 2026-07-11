@@ -1,3 +1,12 @@
+## [1.2.4](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.2.3...v1.2.4) (2026-07-11)
+
+
+### Bug Fixes
+
+* bump package versions ([7501ee2](https://github.com/CoCreate-app/CoCreate-fabric/commit/7501ee2f3cf7535f9604119c17e0346be1711cf9))
+* removed post install and add add packages to apprved list ([f0b99ee](https://github.com/CoCreate-app/CoCreate-fabric/commit/f0b99eec105b7e73bd509607820bb4ef6d191fa4))
+* semantic version handling ([114aa95](https://github.com/CoCreate-app/CoCreate-fabric/commit/114aa95abc24b877837781e681486be076d1f74b))
+
 ## [1.2.3](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.2.2...v1.2.3) (2026-02-04)
 
 
