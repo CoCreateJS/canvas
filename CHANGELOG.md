@@ -1,3 +1,10 @@
+## [1.3.1](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.3.0...v1.3.1) (2026-07-17)
+
+
+### Bug Fixes
+
+* bump dependencies ([d028fb4](https://github.com/CoCreate-app/CoCreate-fabric/commit/d028fb44cbe62d952dca6f12c3312bdb9afbb3d9))
+
 # [1.3.0](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.2.4...v1.3.0) (2026-07-17)
 
 
