@@ -1,3 +1,10 @@
+# [1.3.0](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.2.4...v1.3.0) (2026-07-17)
+
+
+### Features
+
+* update automated workflow and release configuration for improved semantic release handling ([93d17c6](https://github.com/CoCreate-app/CoCreate-fabric/commit/93d17c602496cc07a6a170cb660324172c295bc7))
+
 ## [1.2.4](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.2.3...v1.2.4) (2026-07-11)
 
 
