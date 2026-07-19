@@ -1,3 +1,10 @@
+## [1.3.2](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.3.1...v1.3.2) (2026-07-19)
+
+
+### Bug Fixes
+
+* set default branch to main ([33acbf6](https://github.com/CoCreate-app/CoCreate-fabric/commit/33acbf6e258e574e0c575195fa9e2add2001bace))
+
 ## [1.3.1](https://github.com/CoCreate-app/CoCreate-fabric/compare/v1.3.0...v1.3.1) (2026-07-17)
 
 
