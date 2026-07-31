@@ -36,12 +36,12 @@
   },
   "main": "./src/index.js",
   "dependencies": {
-    "@cocreate/actions": "^1.22.3",
-    "@cocreate/utils": "^1.44.3",
+    "@cocreate/actions": "^1.23.0",
+    "@cocreate/utils": "^1.50.0",
     "fabric": "^7.4.0"
   },
   "devDependencies": {
-    "@cocreate/webpack": "^1.6.2"
+    "@cocreate/webpack": "^1.7.0"
   },
   "allowScripts": {
     "@cocreate/actions@1.21.4": true,
