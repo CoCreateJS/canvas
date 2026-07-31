@@ -38,7 +38,7 @@
   "dependencies": {
     "@cocreate/actions": "^1.22.3",
     "@cocreate/utils": "^1.44.3",
-    "fabric": "^5.3.0"
+    "fabric": "^7.4.0"
   },
   "devDependencies": {
     "@cocreate/webpack": "^1.6.2"
