@@ -1,16 +1,18 @@
 {
-  "name": "@cocreate/fabric",
-  "version": "1.4.1",
-  "description": "A simple fabric component in vanilla javascript. Easily configured using HTML5 attributes and/or JavaScript API.",
+  "name": "@cocreate/canvas",
+  "version": "0.1.0",
+  "description": "Declarative, reactive JavaScript canvas engine with serializable graphical objects, extensible prototypes and native Canvas rendering.",
   "keywords": [
-    "fabric",
-    "low-code",
-    "realtime",
-    "realtime-framework",
-    "collaboration",
-    "shared-editing",
-    "html5-framework",
-    "javascript-framework"
+    "cocreatejs",
+    "canvas",
+    "html5-canvas",
+    "javascript",
+    "declarative",
+    "reactive",
+    "graphics",
+    "image-editing",
+    "scene-graph",
+    "extensible"
   ],
   "publishConfig": {
     "access": "public"
@@ -20,32 +22,21 @@
     "build": "webpack --mode=production --config webpack.config.js",
     "dev": "webpack --config webpack.config.js --watch"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/CoCreate-app/CoCreate-fabric.git"
-  },
   "author": "CoCreate LLC",
   "license": "AGPL-3.0",
-  "bugs": {
-    "url": "https://github.com/CoCreate-app/CoCreate-fabric/issues"
-  },
-  "homepage": "https://cocreate.app/docs/fabric",
+  "homepage": "https://cocreate.app/docs/canvas",
   "funding": {
     "type": "GitHub Sponsors ❤",
     "url": "https://github.com/sponsors/CoCreate-app"
   },
   "main": "./src/index.js",
   "dependencies": {
-    "@cocreate/actions": "^1.23.0",
-    "@cocreate/utils": "^1.50.3",
-    "fabric": "^7.4.0"
+    "@cocreate/utils": "^1.50.3"
   },
   "devDependencies": {
     "@cocreate/webpack": "^1.7.0"
   },
   "allowScripts": {
-    "@cocreate/actions@1.21.4": true,
-    "@cocreate/observer@1.19.0": true,
     "@cocreate/utils@1.42.2": true,
     "@cocreate/webpack@1.4.3": true
   }

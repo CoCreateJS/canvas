@@ -1,91 +1,78 @@
-# CoCreate-fabric
+# CoCreate Canvas
 
-A simple fabric component in vanilla javascript. Easily configured using HTML5 attributes and/or JavaScript API. Take it for a spin in our [playground!](https://cocreate.app/docs/fabric)
+A lightweight, declarative JavaScript graphics engine built on native HTML Canvas. Serializable documents become reactive graphical objects with reusable, extensible prototypes.
 
-![minified](https://img.badgesize.io/https://cdn.cocreate.app/fabric/latest/CoCreate-fabric.min.js?style=flat-square&label=minified&color=orange)
-![gzip](https://img.badgesize.io/https://cdn.cocreate.app/fabric/latest/CoCreate-fabric.min.js?compression=gzip&style=flat-square&label=gzip&color=yellow)
-![brotli](https://img.badgesize.io/https://cdn.cocreate.app/fabric/latest/CoCreate-fabric.min.js?compression=brotli&style=flat-square&label=brotli)
-![GitHub latest release](https://img.shields.io/github/v/release/CoCreate-app/CoCreate-fabric?style=flat-square)
-![License](https://img.shields.io/github/license/CoCreate-app/CoCreate-fabric?style=flat-square)
-![Hiring](https://img.shields.io/static/v1?style=flat-square&label=&message=Hiring&color=blueviolet)
+## Development
 
-![CoCreate-fabric](https://cdn.cocreate.app/docs/CoCreate-fabric.gif)
+This package is under active development. Build locally with `npm install` and `npm run build`, then serve the repository over HTTP and open `demo/index.html`. The browser bundle exposes `CoCreate.canvas`. The intended package name is `@cocreate/canvas`; publication is not part of this change.
 
-## [Docs & Demo](https://cocreate.app/docs/fabric)
-
-For a complete guide and working demo refer to the [doumentation](https://cocreate.app/docs/fabric)
-
-## CDN
+## Usage
 
 ```html
-<script src="https://cdn.cocreate.app/fabric/latest/CoCreate-fabric.min.js"></script>
+<canvas id="designer" canvas width="800" height="600"></canvas>
+<script src="../dist/CoCreate-canvas.min.js"></script>
+<script>
+const canvas = CoCreate.canvas.initElement(document.querySelector("#designer"));
+const object = canvas.add({
+    type: "rectangle", x: 100, y: 100,
+    width: 200, height: 150, fill: "red"
+});
+object.x = 250;
+object.opacity = 0.8;
+</script>
 ```
 
-```html
-<script src="https://cdn.cocreate.app/fabric/latest/CoCreate-fabric.min.css"></script>
+The `canvas` attribute enables initialization and optionally contains a JSON document. `canvas-context="2d"` selects the currently supported context.
+
+## Document model
+
+```json
+{
+    "context": "2d",
+    "width": 800,
+    "height": 600,
+    "objects": [
+        { "_id": "example", "type": "rectangle", "x": 100, "y": 100, "width": 200, "height": 150, "fill": "red" }
+    ]
+}
 ```
 
-## NPM
+Objects are drawn in array order. Missing IDs are generated using CoCreate Utils; existing IDs are preserved. Groups contain nested objects. Runtime references and inherited methods are not serialized.
 
-```shell
-$ npm i @cocreate/fabric
+Supported types: rectangle, circle, text, image and group. Images accept src, width, height and an optional crop object with x, y, width and height. Transformations include x, y, rotate (degrees), scaleX and scaleY. Native writable context properties are supported alongside fill, stroke, opacity, strokeWidth and blend aliases.
+
+## API
+
+- `canvas.render(data)`: load a document and schedule rendering.
+- `canvas.render.data`, `canvas.objects`, `canvas.canvasDocument`: live data.
+- `canvas.add(object)`: add and initialize an object.
+- `canvas.getObject(id)`: retrieve an object by ID.
+- `canvas.getValue(path?)`, `canvas.setValue(value, path?)`: serialize or update using dot notation.
+- `canvas.redraw()`: render immediately.
+- Object methods: remove, clone, render, move, bringToFront, sendToBack.
+- Object references: canvas and parent.
+
+## Extension
+
+```js
+CoCreate.canvas.register("triangle", {
+    draw(ctx) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(this.width, 0);
+        ctx.lineTo(this.width / 2, this.height);
+        ctx.closePath();
+        ctx.fill();
+    }
+});
 ```
 
-## yarn
+Types inherit shared CanvasObject functionality. Unknown types are retained but not drawn. Evaluate and other modules can interact with live objects externally; they are not required dependencies.
 
-```shell
-$ yarn install @cocreate/fabric
-```
+## Status
 
-# Table of Contents
+Experimental 2D engine. Browser integration, selection, hit testing, collaboration and broader rendering contexts remain development work.
 
--   [Table of Contents](#table-of-contents)
--   [Announcements](#announcements)
--   [Roadmap](#roadmap)
--   [How to Contribute](#how-to-contribute)
--   [About](#about)
--   [License](#license)
+## License
 
-<a name="announcements"></a>
-
-# Announcements
-
-All updates to this library are documented in our [CHANGELOG](https://github.com/CoCreate-app/CoCreate-fabric/blob/master/CHANGELOG.md) and [releases](https://github.com/CoCreate-app/CoCreate-fabric/releases). You may also subscribe to email for releases and breaking changes.
-
-<a name="roadmap"></a>
-
-# Roadmap
-
-If you are interested in the future direction of this project, please take a look at our open [issues](https://github.com/CoCreate-app/CoCreate-fabric/issues) and [pull requests](https://github.com/CoCreate-app/CoCreate-fabric/pulls). We would love to hear your feedback.
-
-<a name="about"></a>
-
-# About
-
-CoCreate-fabric is guided and supported by the CoCreate Developer Experience Team.
-
-Please Email the Developer Experience Team [here](mailto:develop@cocreate.app) in case of any queries.
-
-CoCreate-fabric is maintained and funded by CoCreate. The names and logos for CoCreate are trademarks of CoCreate, LLC.
-
-<a name="contribute"></a>
-
-# How to Contribute
-
-We encourage contribution to our libraries (you might even score some nifty swag), please see our [CONTRIBUTING](https://github.com/CoCreate-app/CoCreate-fabric/blob/master/CONTRIBUTING.md) guide for details.
-
-We want this library to be community-driven, and CoCreate led. We need your help to realize this goal. To help make sure we are building the right things in the right order, we ask that you create [issues](https://github.com/CoCreate-app/CoCreate-fabric/issues) and [pull requests](https://github.com/CoCreate-app/CoCreate-fabric/pulls) or merely upvote or comment on existing issues or pull requests.
-
-We appreciate your continued support, thank you!
-
-<a name="license"></a>
-
-# License
-
-This software is dual-licensed under the GNU Affero General Public License version 3 (AGPLv3) and a commercial license.
-
--   **Open Source Use**: For open-source projects and non-commercial use, this software is available under the AGPLv3. The AGPLv3 allows you to freely use, modify, and distribute this software, provided that all modifications and derivative works are also licensed under the AGPLv3. For the full license text, see the [LICENSE file](https://github.com/CoCreate-app/CoCreate-fabric/blob/master/LICENSE).
-
--   **Commercial Use**: For-profit companies and individuals intending to use this software for commercial purposes must obtain a commercial license. The commercial license is available when you sign up for an API key on our [website](https://cocreate.app). This license permits proprietary use and modification of the software without the copyleft requirements of the AGPLv3. It is ideal for integrating this software into proprietary commercial products and applications.
-
-If you have not purchased a commercial license and intend to use this software for commercial purposes, you are required to sign up for an API key on our website.
+AGPL-3.0.

@@ -10,14 +10,14 @@ module.exports = (env, argv) => {
 
     const config = {
         entry: {
-            "CoCreate-fabric": "./src/index.js",
+            "CoCreate-canvas": "./src/index.js",
         },
         output: {
             path: path.resolve(__dirname, "dist"),
             filename: isProduction ? "[name].min.js" : "[name].js",
             libraryTarget: "umd",
             libraryExport: "default",
-            library: ["CoCreate", "fabric"],
+            library: ["CoCreate", "canvas"],
             globalObject: "this",
         },
 
