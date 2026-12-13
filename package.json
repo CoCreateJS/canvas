@@ -1,6 +1,6 @@
 {
   "name": "@cocreate/canvas",
-  "version": "0.1.0",
+  "version": "1.4.0",
   "description": "Declarative, reactive JavaScript canvas engine with serializable graphical objects, extensible prototypes and native Canvas rendering.",
   "keywords": [
     "cocreatejs",
