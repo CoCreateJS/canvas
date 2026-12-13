@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 let chromium;
 try { ({ chromium } = await import('playwright-core')); }
-catch { ({ chromium } = await import('../editor/node_modules/playwright-core/index.mjs')); }
+catch { ({ chromium } = await import('../../editor/node_modules/playwright-core/index.mjs')); }
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const executablePath = process.env.CHROMIUM_PATH || [
   '/home/ubuntu/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome',
   '/home/ubuntu/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'
@@ -15,7 +17,7 @@ try {
   const page = await browser.newPage();
   page.on('pageerror', error => { throw error; });
   await page.setContent('<canvas id="surface" width="180" height="100" style="position:absolute;left:0;top:0"></canvas>');
-  await page.addScriptTag({ path: resolve('dist/CoCreate-canvas.min.js') });
+  await page.addScriptTag({ path: resolve(root, 'dist/CoCreate-canvas.min.js') });
   const result = await page.evaluate(async () => {
     const fail = message => { throw new Error(message); };
     const ok = (value, message) => { if (!value) fail(message); };

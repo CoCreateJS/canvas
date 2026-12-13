@@ -1,7 +1,10 @@
 import { performance } from 'node:perf_hooks';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const source = process.argv[2] || './src/engine.mjs';
-const { createDocument, CanvasMutationObserver } = await import(source.startsWith('.') ? new URL(source, import.meta.url).href : source);
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const source = process.argv[2] ? resolve(process.cwd(), process.argv[2]) : resolve(root, 'src/engine.mjs');
+const { createDocument, CanvasMutationObserver } = await import(pathToFileURL(source).href);
 const repeats = Number(process.env.BENCH_REPEATS || 5);
 const sizes = (process.env.BENCH_SIZES || '100,1000,10000,100000').split(',').map(Number);
 const round = n => Number(n.toFixed(3));

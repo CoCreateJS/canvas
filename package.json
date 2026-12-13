@@ -21,11 +21,11 @@
     "start": "webpack --config webpack.config.js",
     "build": "webpack --mode=production --config webpack.config.js",
     "dev": "webpack --config webpack.config.js --watch",
-    "test": "node test.mjs",
-    "test:browser": "node browser-test.mjs && node browser-type-test.mjs",
-    "benchmark": "node benchmark.mjs",
-    "benchmark:browser": "node browser-benchmark.mjs",
-    "profile:memory": "node memory-profile.mjs"
+    "test": "node test/test.mjs",
+    "test:browser": "node test/browser-test.mjs && node test/browser-type-test.mjs",
+    "benchmark": "node test/benchmark.mjs",
+    "benchmark:browser": "node test/browser-benchmark.mjs",
+    "profile:memory": "node test/memory-profile.mjs"
   },
   "author": "CoCreate LLC",
   "license": "AGPL-3.0",

@@ -1,15 +1,17 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 let chromium;
 try {
   ({ chromium } = await import('playwright-core'));
 } catch {
-  ({ chromium } = await import('../editor/node_modules/playwright-core/index.mjs'));
+  ({ chromium } = await import('../../editor/node_modules/playwright-core/index.mjs'));
 }
 
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const executablePath = process.env.CHROMIUM_PATH || '/home/ubuntu/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome';
-const bundlePath = process.env.BENCH_BUNDLE_PATH || resolve('dist/CoCreate-canvas.min.js');
+const bundlePath = process.env.BENCH_BUNDLE_PATH || resolve(root, 'dist/CoCreate-canvas.min.js');
 if (!existsSync(bundlePath)) throw new Error(`Canvas bundle not found: ${bundlePath}`);
 const label = process.env.BENCH_LABEL || 'integrated-v12';
 const sizes = (process.env.BENCH_SIZES || '100,1000,10000,100000').split(',').map(Number);

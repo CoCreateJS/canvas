@@ -62,9 +62,11 @@ npm run benchmark:browser
 npm run profile:memory
 ```
 
-The browser suite and profiling scripts use JavaScript Playwright Core and Chromium. Set `CHROMIUM_PATH` if Chromium is installed elsewhere. `benchmark.mjs` reports median and p95 Node measurements for 100, 1,000, 10,000, and 100,000 objects. `browser-benchmark.mjs` measures initialization, redraw, hit testing, drag frame intervals, and sampled render CPU. It measures the current bundle by default; set `BENCH_BUNDLE_PATH` and `BENCH_LABEL` to compare a saved bundle. `memory-profile.mjs` uses Chromium heap collection before and after scene destruction.
+All JavaScript tests, benchmarks, and memory profiling scripts live in `test/`; recorded outputs live in `test/results/`. The browser suite and profiling scripts use Playwright Core and Chromium. Set `CHROMIUM_PATH` if Chromium is installed elsewhere. `test/benchmark.mjs` reports median and p95 Node measurements for 100, 1,000, 10,000, and 100,000 objects. `test/browser-benchmark.mjs` measures initialization, redraw, hit testing, drag frame intervals, and sampled render CPU. It measures the current bundle by default; set `BENCH_BUNDLE_PATH` and `BENCH_LABEL` to compare a saved bundle. `test/memory-profile.mjs` uses Chromium heap collection before and after scene destruction.
 
-`npm run test:browser` runs both the integration suite and `browser-type-test.mjs`, which verifies all built-in types against the generated production bundle in Chromium with pixel-level rendering assertions.
+The latest regression transcript and native API browser and memory benchmark outputs are recorded in [`test/results/`](test/results/).
+
+`npm run test:browser` runs both the integration suite and `test/browser-type-test.mjs`, which verifies all built-in types against the generated production bundle in Chromium with pixel-level rendering assertions.
 
 ## Integrated V12 rendering optimization (before native API expansion)
 

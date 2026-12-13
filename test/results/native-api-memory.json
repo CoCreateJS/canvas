@@ -1,0 +1,9 @@
+{
+  "label": "canvas-native-api-final-cached",
+  "objects": 100000,
+  "baselineHeapMiB": 1.24,
+  "heapWithSceneMiB": 63.86,
+  "sceneHeapDeltaMiB": 62.62,
+  "heapAfterDestroyMiB": 3.43,
+  "reclaimedMiB": 60.43
+}

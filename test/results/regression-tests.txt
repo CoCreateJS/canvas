@@ -1,0 +1,21 @@
+
+> @cocreate/canvas@0.1.0 test
+> node test/test.mjs
+
+PASS: 18 structural assertions
+PASS: 11 additional contract assertions
+PASS: 13 geometry and event assertions
+PASS: 12 mutation assertions
+PASS: 10 V05 assertions
+PASS: 8 V06 audit assertions
+PASS: 12 V07 assertions
+PASS: 19 V08 assertions
+PASS: 6 V10 assertions
+PASS: 52 native type coverage assertions
+
+> @cocreate/canvas@0.1.0 test:browser
+> node test/browser-test.mjs && node test/browser-type-test.mjs
+
+PASS: initialization, UUIDv7, hierarchy, selectors, observers, events, geometry, rendering, serialization
+PASS: destroy and reinitialize lifecycle
+PASS: 10 graphical objects, shared properties, path commands, rendering pixels, reactivity, geometry, transforms, hits and serialization
