@@ -35,8 +35,12 @@ module.exports = (env, argv) => {
         module: {
             rules: [
                 {
-                    test: /.js$/,
-                    exclude: /(node_modules)/,
+                    test: /\.js$/,
+                    exclude: [
+                        /(node_modules)/,
+                        path.resolve(__dirname, "../utils"),
+                        path.resolve(__dirname, "src/index.js"),
+                    ],
                     use: {
                         loader: "babel-loader",
                         options: {

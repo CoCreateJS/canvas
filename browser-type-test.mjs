@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+let chromium;
+try { ({ chromium } = await import('playwright-core')); }
+catch { ({ chromium } = await import('../editor/node_modules/playwright-core/index.mjs')); }
+const executablePath = process.env.CHROMIUM_PATH || [
+  '/home/ubuntu/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome',
+  '/home/ubuntu/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome'
+].find(existsSync);
+if (!executablePath) throw new Error('Set CHROMIUM_PATH to a Chromium executable');
+const browser = await chromium.launch({ executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+try {
+  const page = await browser.newPage();
+  page.on('pageerror', error => { throw error; });
+  await page.setContent('<canvas id="surface" width="180" height="100" style="position:absolute;left:0;top:0"></canvas>');
+  await page.addScriptTag({ path: resolve('dist/CoCreate-canvas.min.js') });
+  const result = await page.evaluate(async () => {
+    const fail = message => { throw new Error(message); };
+    const ok = (value, message) => { if (!value) fail(message); };
+    const canvas = document.querySelector('#surface');
+    const scene = CoCreate.canvas.createDocument(canvas);
+    const add = (type, data) => { const node = scene.createElement(type, data); scene.appendChild(node); return node; };
+    const cases = [
+      ['rectangle', { id: 'rectangle', x: 5, y: 5, width: 12, height: 12, fill: '#e02020' }, [11, 11], [224, 32, 32]],
+      ['circle', { id: 'circle', x: 30, y: 15, radius: 8, fill: '#20c040' }, [30, 15], [32, 192, 64]],
+      ['ellipse', { id: 'ellipse', x: 58, y: 0, centerX: 0, centerY: 15, radiusX: 12, radiusY: 7, rotation: .2, fill: '#2040e0' }, [58, 15], [32, 64, 224]],
+      ['line', { id: 'line', x1: 82, y1: 8, x2: 104, y2: 22, stroke: '#a020a0', strokeWidth: 5, lineCap: 'round' }, [93, 15], [160, 32, 160]],
+      ['polyline', { id: 'polyline', points: [[5, 35], [25, 35], [20, 53]], stroke: '#101010', strokeWidth: 4, lineJoin: 'round' }, [15, 35], [16, 16, 16]],
+      ['polygon', { id: 'polygon', x: 34, y: 0, points: [[0, 35], [22, 35], [11, 55]], fill: '#f09010', stroke: '#202020', strokeWidth: 2 }, [45, 40], [240, 144, 16]],
+      ['path', { id: 'path', x: 65, y: 0, commands: [['moveTo', 0, 35], ['lineTo', 22, 35], ['lineTo', 11, 56], ['closePath']], fill: { type: 'linear-gradient', x0: 0, y0: 0, x1: 22, y1: 0, stops: [[0, '#ff0000'], [1, '#0000ff']] }, fillRule: 'nonzero' }, [76, 40], null],
+      ['text', { id: 'text', x: 98, y: 68, text: 'T', font: '20px sans-serif', fill: '#101010', textBaseline: 'alphabetic' }, null, null],
+      ['image', { id: 'image', x: 128, y: 5, width: 12, height: 12, src: '', crop: { x: 0, y: 0, width: 1, height: 2 } }, [134, 11], [224, 32, 32]],
+      ['rectangle', { id: 'pattern', x: 146, y: 5, width: 14, height: 14, fill: { type: 'pattern', src: '', repetition: 'repeat', transform: [1, 0, 0, 1, 0, 0] } }, [151, 10], [32, 192, 64]]
+    ];
+    const source = document.createElement('canvas');
+    source.width = source.height = 2;
+    source.getContext('2d').fillStyle = '#20c040';
+    source.getContext('2d').fillRect(0, 0, 2, 2);
+    source.getContext('2d').fillStyle = '#e02020';
+    source.getContext('2d').fillRect(0, 0, 1, 2);
+    const dataUrl = source.toDataURL();
+    const patternSource = document.createElement('canvas');
+    patternSource.width = patternSource.height = 2;
+    patternSource.getContext('2d').fillStyle = '#20c040';
+    patternSource.getContext('2d').fillRect(0, 0, 2, 2);
+    const patternUrl = patternSource.toDataURL();
+    for (const [, data] of cases) { if (data.src === '') data.src = dataUrl; if (data.fill?.type === 'pattern') data.fill.src = patternUrl; }
+    const nodes = cases.map(([type, data]) => add(type, data));
+    const group = add('group', { id: 'group', x: 2, y: 2, rotate: 0, scaleX: 1.2 });
+    const grouped = scene.createElement('rectangle', { id: 'group-child', x: 130, y: 78, width: 10, height: 10, fill: '#00d0d0' });
+    group.appendChild(grouped);
+    const clippedGroup = add('group', { id: 'clipped-group', y: 90, clipPath: { fillRule: 'nonzero', commands: [['rect', 0, 0, 8, 8]] } });
+    const clippedChild = scene.createElement('rectangle', { id: 'clipped-child', x: 0, y: 0, width: 20, height: 8, fill: '#d020d0' });
+    clippedGroup.appendChild(clippedChild);
+    const alphaRect = add('rectangle', { id: 'alpha', x: 5, y: 74, width: 10, height: 10, fill: '#ff0000', opacity: .5 });
+    const dashed = add('path', { id: 'dashed', x: 25, y: 74, commands: [['moveTo', 0, 5], ['lineTo', 20, 5]], fill: null, stroke: '#111', strokeWidth: 2, lineDash: [4, 4], lineDashOffset: 0 });
+    const radial = add('rectangle', { id: 'radial', x: 55, y: 74, width: 12, height: 12, fill: { type: 'radial-gradient', x0: 6, y0: 6, r0: 0, x1: 6, y1: 6, r1: 6, stops: [[0, '#ff0000'], [1, '#0000ff']] } });
+    const conic = add('rectangle', { id: 'conic', x: 72, y: 74, width: 12, height: 12, fill: { type: 'conic-gradient', x: 6, y: 6, angle: 0, stops: [[0, '#ff0000'], [.5, '#0000ff'], [1, '#ff0000']] }, blend: 'source-over' });
+    const evenodd = add('path', { id: 'evenodd', x: 90, y: 74, fill: '#fff', fillRule: 'evenodd', commands: [['rect', 0, 0, 12, 12], ['rect', 3, 3, 6, 6]] });
+    const strokeRect = add('rectangle', { id: 'stroke-rect', x: 25, y: 88, width: 14, height: 10, fill: null, stroke: '#2080e0', strokeWidth: 2 });
+    const commandPath = add('path', { id: 'path-commands', x: 110, y: 45, fill: null, stroke: '#111', strokeWidth: 1, commands: [
+      ['moveTo', 0, 0], ['lineTo', 28, 0], ['moveTo', 0, 5], ['quadraticCurveTo', 14, 0, 28, 5],
+      ['moveTo', 0, 10], ['bezierCurveTo', 8, 5, 20, 15, 28, 10], ['moveTo', 1, 20], ['arcTo', 15, 20, 15, 30, 5],
+      ['rect', 20, 15, 8, 8], ['roundRect', 30, 15, 8, 8, 2], ['arc', 10, 40, 4, 0, Math.PI], ['ellipse', 22, 40, 6, 3, 0, 0, Math.PI * 2]
+    ] });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    scene.redraw();
+    const ctx = canvas.getContext('2d');
+    const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
+    for (let i = 0; i < cases.length; i++) {
+      const [type, , hit, expected] = cases[i], node = nodes[i];
+      ok(Object.getPrototypeOf(Object.getPrototypeOf(node)) === CoCreate.canvas.CanvasObject, `${type} inherits shared CanvasObject prototype`);
+      ok(typeof node.draw === 'function' && typeof node.localBounds === 'function', `${type} shared drawing and geometry API`);
+      const bounds = node.getBoundingClientRect();
+      ok(Number.isFinite(bounds.left + bounds.top + bounds.width + bounds.height) && bounds.width > 0 && bounds.height > 0, `${type} bounds`);
+      if (hit) ok(scene.elementFromPoint(...hit) === node, `${type} precise hit testing`);
+      if (expected) {
+        const actual = pixel(...hit);
+        ok(actual.every((value, channel) => Math.abs(value - expected[channel]) < 8), `${type}#${node.id} visual pixel ${actual}; alpha=${ctx.getImageData(...hit, 1, 1).data[3]}; fill=${JSON.stringify(node.fill)}`);
+      }
+      const left = bounds.left;
+      const oldX = node.x;
+      node.x = (Number(node.x) || 0) + 3;
+      const shiftedLeft = node.getBoundingClientRect().left;
+      ok(Math.abs(shiftedLeft - left - 3) < 1, `${type} transform updates bounds (${left} -> ${shiftedLeft})`);
+      if (oldX === undefined) delete node.x;
+      else node.x = oldX;
+    }
+    const pathLeft = pixel(73, 38), pathRight = pixel(79, 38);
+    ok(pathLeft[0] > pathLeft[2] && pathRight[2] > pathRight[0], 'serializable gradient paint renders across a path');
+    const textRect = nodes.find(node => node.type === 'text').getBoundingClientRect();
+    let glyph = false;
+    for (let y = 48; y < 69; y++) for (let x = 98; x < 118; x++) if (pixel(x, y).some(value => value < 80)) glyph = true;
+    ok(glyph && scene.elementFromPoint(textRect.left + textRect.width / 2, textRect.top + textRect.height / 2)?.id === 'text', 'text visual rendering and geometry hit');
+    ok(scene.elementFromPoint(164, 86) === grouped, 'group transform and child hit testing');
+    ok(pixel(164, 86)[1] > 180, 'group child renders under transformed parent');
+    ok(scene.elementFromPoint(4, 94) === clippedChild && scene.elementFromPoint(12, 94) !== clippedChild, `serializable group clip constrains hit testing (${scene.elementFromPoint(4,94)?.id} / ${scene.elementFromPoint(12,94)?.id})`);
+    ok(pixel(4, 94)[0] > 150 && pixel(4, 94)[2] > 150 && ctx.getImageData(12, 94, 1, 1).data[3] === 0, 'serializable group clip constrains rendering');
+    ok(pixel(132, 10)[0] > 200 && pixel(132, 10)[1] < 80 && pixel(151, 10)[1] > 150, 'native cropped image and serialized pattern rendering');
+    ok(ctx.getImageData(10, 79, 1, 1).data[3] >= 126 && ctx.getImageData(10, 79, 1, 1).data[3] <= 129, 'shared opacity property');
+    ok(ctx.getImageData(26, 79, 1, 1).data[3] > 0 && ctx.getImageData(32, 79, 1, 1).data[3] === 0, 'shared line dash properties');
+    ok(pixel(61, 80)[0] > pixel(61, 80)[2] && pixel(65, 80)[2] > pixel(65, 80)[0], 'radial gradient descriptor renders');
+    ok(pixel(78, 80).some(value => value > 0), 'conic gradient descriptor renders');
+    ok(ctx.getImageData(91, 75, 1, 1).data[3] === 255 && ctx.getImageData(96, 80, 1, 1).data[3] === 0, 'evenodd path fill rule renders a hole');
+    ok(scene.elementFromPoint(91, 75) === evenodd && scene.elementFromPoint(96, 80) !== evenodd, 'evenodd fill rule participates in hit testing');
+    ok(scene.elementFromPoint(25, 93) === strokeRect && scene.elementFromPoint(32, 93) !== strokeRect, 'stroked rectangle hits its stroke only');
+    const beforeTransform = nodes[0].getBoundingClientRect();
+    nodes[0].scaleX = 2;
+    ok(nodes[0].getBoundingClientRect().width > beforeTransform.width, 'scale transform changes geometry');
+    nodes[0].scaleX = 1;
+
+    const changes = [
+      n => n.width++, n => n.radius++, n => n.radiusX++, n => n.x2++, n => n.points[1][0]++,
+      n => n.points[1][0]++, n => n.commands[1][1]++, n => n.text += '!', n => n.crop.width++,
+      n => n.fill.repetition = 'repeat-x'
+    ];
+    const observer = new CoCreate.canvas.CanvasMutationObserver(() => {});
+    observer.observe(scene, { subtree: true, attributes: true });
+    for (let i = 0; i < nodes.length; i++) changes[i](nodes[i]);
+    nodes[6].fill.stops[0][1] = '#00ff00';
+    nodes[9].fill.transform[4]++;
+    group.x++;
+    const records = observer.takeRecords();
+    ok(records.length === nodes.length + 3, `all graphical types and groups report reactive mutations (${records.length})`);
+    ok(records.some(record => record.path?.join('.') === 'points.1.0'), 'nested point data mutation is observable');
+    ok(records.some(record => record.path?.join('.') === 'crop.width'), 'nested image crop mutation is observable');
+    ok(records.some(record => record.path?.join('.') === 'fill.stops.0.1'), 'nested gradient stop mutation is observable');
+    ok(records.some(record => record.path?.join('.') === 'fill.transform.4'), 'nested pattern transform mutation is observable');
+    observer.disconnect();
+    const saved = scene.toJSON(), restored = CoCreate.canvas.createDocument();
+    restored.load(saved);
+    const canonical = value => JSON.stringify(value, (key, entry) => entry && typeof entry === 'object' && !Array.isArray(entry) ? Object.fromEntries(Object.keys(entry).sort().map(k => [k, entry[k]])) : entry);
+    ok(canonical(restored.toJSON()) === canonical(saved), 'all native types, clipping, path and paint values round-trip');
+    ok(restored.querySelector('#path-commands').commands.length === commandPath.commands.length, 'all Canvas path commands serialize');
+    ok(restored.querySelector('#group-child').parentElement.id === 'group', 'hierarchy reconstructs');
+    return `PASS: ${cases.length} graphical objects, shared properties, path commands, rendering pixels, reactivity, geometry, transforms, hits and serialization`;
+  });
+  console.log(result);
+} finally {
+  await browser.close();
+}

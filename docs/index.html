@@ -1,13 +1,16 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CoCreate Canvas Documentation</title></head>
-<body><h1>CoCreate Canvas</h1><p>Declarative native Canvas rendering with reactive, serializable graphical objects and extensible prototypes.</p>
-<h2>Development usage</h2><p>Build with npm run build. Load the generated CoCreate-canvas.min.js bundle.</p>
-<pre>&lt;canvas id="designer" canvas width="800" height="600"&gt;&lt;/canvas&gt;</pre>
-<pre>const canvas = CoCreate.canvas.initElement(document.querySelector("#designer"));
-const object = canvas.add({type:"rectangle", x:100, y:100, width:200, height:150, fill:"red"});
-object.x = 200;
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CoCreate Canvas</title></head>
+<body>
+<h1>CoCreate Canvas</h1>
+<p>A serializable graphical document rendered with native Canvas 2D. The graphical tree is separate from the browser DOM.</p>
+<p>See the <a href="../demo/">interactive demo</a> or build with <code>npm run build</code>.</p>
+<pre>&lt;canvas canvas='{"width":800,"height":600,"objects":[{"type":"rectangle","id":"box","width":200,"height":100,"fill":"red"}]}'&gt;&lt;/canvas&gt;</pre>
+<pre>const canvas = document.querySelector('canvas');
+const box = canvas.canvasDocument.querySelector('#box');
+box.fill = 'blue';
 const data = canvas.getValue();
 canvas.render(data);</pre>
-<h2>Objects</h2><p>Rectangle, circle, text, image and group. Objects inherit shared methods and are rendered in array order. IDs survive serialization.</p>
-<h2>API</h2><p>render(data), render.data, objects, getObject(id), add(object), getValue(path), setValue(value, path), redraw(). Object methods include remove(), clone(), render(), move(index), bringToFront() and sendToBack().</p>
-<p>Experimental 2D implementation; see the repository README for development details.</p></body></html>
+<p>Built-in object types are rectangle, circle, ellipse, line, polyline, polygon, path, text, image, and group. Shapes share CanvasObject painting, transforms, reactive properties, geometry, serialization, and hit testing. Path commands, gradients, patterns, fill rules, and group clips have serializable representations. The <a href="../README.md#native-type-and-property-coverage">type and property coverage matrix</a> documents each type's properties and capabilities.</p>
+</body>
+</html>
