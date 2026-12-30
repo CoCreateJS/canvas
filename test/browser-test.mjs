@@ -37,7 +37,9 @@ try {
     assert(scene.getObject(box._id) === box, 'indexed object lookup');
     const generated = scene.createElement('circle', { x: 50, y: 50, radius: 1 });
     scene.appendChild(generated);
-    assert(/^([0-9a-f]{8}-){1}[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(generated._id), 'UUIDv7 identity');
+    assert(typeof generated._id === 'string', 'UUIDv7 identity is a string');
+    assert(generated._id.length === 32, 'compact UUIDv7 identity length');
+    assert(/^[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$/.test(generated._id), 'compact UUIDv7 version and variant');
     assert(scene.getObject(generated._id) === generated, 'generated UUID indexed lookup');
     assert(scene.querySelector('#box') === box && scene.querySelectorAll('rectangle').length === 1, 'selectors');
     assert(box.cloneNode(true).parentNode === null, 'detached clone');
