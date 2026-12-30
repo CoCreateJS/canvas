@@ -51,6 +51,150 @@ The HTML canvas remains a native DOM canvas. CoCreate Events and Position can ob
 
 The package uses UUIDv7 from `@cocreate/utils` for object identity. Applications embedding the package need the standard Canvas 2D API, `requestAnimationFrame`, and `Image` support. The optional UUID provider can be injected through `createDocument` or `initElement` options.
 
+## Reusable compositions and native exports
+
+A Canvas composition is an ordinary group and its graphical children. The declarative form uses the existing `canvas` JSON attribute. Image and pattern `src` values follow the browser's normal URL and CORS rules; the paths below are relative to `demo/reusable-compositions.html`.
+
+```html
+<canvas id="declarative" width="480" height="320" canvas='{
+  "width": 480,
+  "height": 320,
+  "objects": {
+    "composition": {
+      "type": "group",
+      "x": 20,
+      "y": 18,
+      "scaleX": 1.05,
+      "clipPath": { "commands": [["rect", 0, 0, 280, 190]] },
+      "objects": {
+        "background": {
+          "type": "rectangle", "width": 280, "height": 190,
+          "fill": "#f1f3f6"
+        },
+        "layers": {
+          "type": "group", "x": 14, "y": 12,
+          "rotate": -2, "scaleY": 0.92, "opacity": 0.78,
+          "objects": {
+            "picture": {
+              "type": "image", "src": "./assets/reusable-image.svg",
+              "width": 96, "height": 96
+            },
+            "tile": {
+              "type": "rectangle", "x": 104, "width": 150, "height": 120,
+              "fill": {
+                "type": "pattern", "src": "./assets/reusable-pattern.svg",
+                "repetition": "repeat", "transform": [1, 0, 0, 1, 2, 2]
+              }
+            }
+          }
+        }
+      }
+    },
+    "marker": {
+      "type": "circle", "x": 430, "y": 38, "radius": 12, "fill": "#ef476f"
+    }
+  }
+}'></canvas>
+```
+
+The equivalent programmatic composition uses `createElement` and the tree methods. It can use the same serializable properties and resource URLs:
+
+```js
+const canvas = CoCreate.canvas.initElement(
+    document.querySelector('#programmatic'),
+    { width: 480, height: 320, objects: [] }
+);
+const doc = canvas.canvasDocument;
+const composition = doc.createElement('group', {
+    x: 20, y: 18, scaleX: 1.05,
+    clipPath: { commands: [['rect', 0, 0, 280, 190]] }
+});
+composition.appendChild(doc.createElement('rectangle', {
+    width: 280, height: 190, fill: '#f1f3f6'
+}));
+const layers = doc.createElement('group', {
+    x: 14, y: 12, rotate: -2, scaleY: 0.92, opacity: 0.78
+});
+layers.appendChild(doc.createElement('image', {
+    src: './assets/reusable-image.svg', width: 96, height: 96
+}));
+layers.appendChild(doc.createElement('rectangle', {
+    x: 104, width: 150, height: 120,
+    fill: {
+        type: 'pattern', src: './assets/reusable-pattern.svg',
+        repetition: 'repeat', transform: [1, 0, 0, 1, 2, 2]
+    }
+}));
+composition.appendChild(layers);
+doc.appendChild(composition);
+doc.appendChild(doc.createElement('circle', {
+    x: 430, y: 38, radius: 12, fill: '#ef476f'
+}));
+```
+
+The browser integration suite builds equivalent declarative and programmatic compositions and compares their decoded native PNG pixels. Groups can be deep-cloned within their owning document or imported into another document. Clones and imported nodes receive their own internal IDs. Insert an imported node before using `getObject()` to find its connected descendants:
+
+```js
+const clone = composition.cloneNode(true);
+clone.x += 24;
+clone.scaleX = 0.8;
+doc.appendChild(clone);
+
+const imported = destinationDocument.importNode(composition, true);
+imported.x = 260;
+destinationDocument.appendChild(imported);
+const indexed = destinationDocument.getObject(imported.children[0]._id);
+```
+
+Mutating a clone or imported node does not mutate its source composition. Rendering either composition discovers its image and pattern resources in the destination document, where those resources use that document's normal cache and readiness lifecycle.
+
+### Targeted rendering
+
+`canvas.redraw()` and `canvas.canvasDocument.redraw()` render the whole document. Passing a node renders that object and its descendants:
+
+```js
+canvas.redraw(composition);
+canvas.canvasDocument.redraw(composition.children[1]);
+```
+
+An attached target keeps applicable ancestor transforms, clipping, opacity, and document-space coordinates. A detached target renders at its own local coordinates without ancestor state. Every redraw clears the surface and excludes unrelated graphical objects. Destination-dependent compositing can therefore differ when sibling pixels that contributed to a blend are excluded.
+
+### Sequential PNG exports
+
+Use one rendering surface and wait for each export before drawing the next target. The surface can be resized between outputs; set its native dimensions before the next redraw. A group with a background child provides an opaque backdrop. A group without one exports with transparent pixels around its drawing.
+
+```js
+const outputs = [
+    { name: 'composition', node: composition, width: 480, height: 320 },
+    { name: 'clone', node: clone, width: 400, height: 280 },
+    { name: 'imported', node: imported, width: 360, height: 240 },
+    { name: 'nested layers', node: imported.children[1], width: 480, height: 320 }
+];
+
+for (const output of outputs) {
+    canvas.width = output.width;
+    canvas.height = output.height;
+    canvas.redraw(output.node);
+    await canvas.canvasDocument.ready;
+
+    const blob = await new Promise(resolve => {
+        canvas.toBlob(resolve, 'image/png');
+    });
+    if (!blob) throw new Error(`PNG export failed: ${output.name}`);
+    // Consume or display this Blob before the next redraw changes the surface.
+}
+```
+
+Readiness waits for discovered resources to settle. Rendering can discover more resources, so render the intended target before awaiting readiness and encoding:
+
+```js
+canvas.redraw(node);
+await canvas.canvasDocument.ready;
+const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+```
+
+Failed resources settle without rejecting readiness. Discovered resources stay cached for the document lifetime. A removed or replaced pending resource can still delay readiness, and a stalled request can keep it pending. Hidden resources are discovered when rendering or another existing resource consumer reaches them; readiness cannot anticipate an unencountered detached target. Resource settlement preserves the applicable target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable version of this workflow.
+
 ## Development
 
 ```sh

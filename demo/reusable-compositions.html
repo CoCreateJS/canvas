@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reusable Canvas compositions</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:2rem;color:#20242a}main{max-width:1100px;margin:auto}.canvases{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem}canvas{max-width:100%;height:auto;border:1px solid #aab2bd}button{padding:.55rem .9rem;margin:.75rem 0}.exports{display:flex;flex-wrap:wrap;gap:1rem}.exports figure{margin:0}.exports img{display:block;max-width:320px;max-height:220px;border:1px solid #aab2bd;background:linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Reusable Canvas compositions</h1>
+<p>The two documents below build the same clipped group with an image and a pattern. The declarative canvas uses the supported JSON attribute; the programmatic canvas uses <code>createElement()</code> and the document tree methods.</p>
+<div class="canvases">
+<section>
+<h2>Declarative</h2>
+<canvas id="declarative" width="480" height="320" canvas='{
+  "width": 480,
+  "height": 320,
+  "objects": {
+    "composition": {
+      "type": "group", "x": 20, "y": 18, "scaleX": 1.05,
+      "clipPath": { "commands": [["rect", 0, 0, 280, 190]] },
+      "objects": {
+        "background": { "type": "rectangle", "width": 280, "height": 190, "fill": "#f1f3f6" },
+        "layers": {
+          "type": "group", "x": 14, "y": 12, "rotate": -2, "scaleY": 0.92, "opacity": 0.78,
+          "objects": {
+            "picture": { "type": "image", "src": "./assets/reusable-image.svg", "width": 96, "height": 96 },
+            "tile": { "type": "rectangle", "x": 104, "width": 150, "height": 120,
+              "fill": { "type": "pattern", "src": "./assets/reusable-pattern.svg", "repetition": "repeat", "transform": [1, 0, 0, 1, 2, 2] } }
+          }
+        }
+      }
+    },
+    "marker": { "type": "circle", "x": 430, "y": 38, "radius": 12, "fill": "#ef476f" }
+  }
+}'></canvas>
+</section>
+<section>
+<h2>Programmatic</h2>
+<canvas id="programmatic" width="480" height="320"></canvas>
+</section>
+</div>
+<p id="comparison" role="status">Comparing decoded PNG output…</p>
+<button id="export" type="button">Export reusable targets as PNG</button>
+<p id="exportStatus" role="status"></p>
+<div id="outputs" class="exports"></div>
+</main>
+<script src="../dist/CoCreate-canvas.min.js"></script>
+<script type="module">
+const declarativeCanvas = CoCreate.canvas.initElement(document.querySelector('#declarative'));
+const programmaticCanvas = CoCreate.canvas.initElement(
+    document.querySelector('#programmatic'),
+    { width: 480, height: 320, objects: [] }
+);
+const doc = programmaticCanvas.canvasDocument;
+
+function makeComposition(document, prefix, resourceQuery = '') {
+    const composition = document.createElement('group', {
+        id: `${prefix}-composition`, x: 20, y: 18, scaleX: 1.05,
+        clipPath: { commands: [['rect', 0, 0, 280, 190]] }
+    });
+    composition.appendChild(document.createElement('rectangle', {
+        id: `${prefix}-background`, width: 280, height: 190, fill: '#f1f3f6'
+    }));
+    const layers = document.createElement('group', {
+        id: `${prefix}-layers`, x: 14, y: 12, rotate: -2, scaleY: 0.92, opacity: 0.78
+    });
+    layers.appendChild(document.createElement('image', {
+        id: `${prefix}-picture`, src: `./assets/reusable-image.svg${resourceQuery}`, width: 96, height: 96
+    }));
+    layers.appendChild(document.createElement('rectangle', {
+        id: `${prefix}-tile`, x: 104, width: 150, height: 120,
+        fill: {
+            type: 'pattern', src: `./assets/reusable-pattern.svg${resourceQuery}`,
+            repetition: 'repeat', transform: [1, 0, 0, 1, 2, 2]
+        }
+    }));
+    composition.appendChild(layers);
+    return composition;
+}
+
+const composition = makeComposition(doc, 'programmatic');
+doc.appendChild(composition);
+const marker = doc.createElement('circle', {
+    id: 'programmatic-marker', x: 430, y: 38, radius: 12, fill: '#ef476f'
+});
+doc.appendChild(marker);
+
+async function decodedPixels(canvas, target) {
+    canvas.redraw(target);
+    await canvas.canvasDocument.ready;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Canvas failed to produce a PNG');
+    const bitmap = await createImageBitmap(blob);
+    const scratch = document.createElement('canvas');
+    scratch.width = bitmap.width;
+    scratch.height = bitmap.height;
+    const context = scratch.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, scratch.width, scratch.height);
+    bitmap.close();
+    return { width: scratch.width, height: scratch.height, pixels, blob };
+}
+
+const [declared, constructed] = await Promise.all([
+    decodedPixels(declarativeCanvas),
+    decodedPixels(programmaticCanvas)
+]);
+const same = declared.width === constructed.width && declared.height === constructed.height &&
+    declared.pixels.data.every((value, index) => value === constructed.pixels.data[index]);
+document.querySelector('#comparison').textContent = same
+    ? 'Decoded declarative and programmatic PNG pixels match.'
+    : 'The compositions differ; check the matching properties in the example.';
+
+const clone = composition.cloneNode(true);
+clone.x = 250;
+clone.scaleX = 0.72;
+clone.querySelector('#programmatic-tile').fill = '#6c5ce7';
+doc.appendChild(clone);
+const libraryDocument = CoCreate.canvas.createDocument();
+const libraryComposition = makeComposition(libraryDocument, 'library', '?source=library');
+const imported = doc.importNode(libraryComposition, true);
+imported.x = 310;
+imported.scaleX = 0.55;
+imported.querySelector('#library-tile').fill = '#118ab2';
+doc.appendChild(imported);
+
+const detached = composition.querySelector('#programmatic-layers').cloneNode(true);
+detached.x = 8;
+detached.y = 8;
+const exports = [
+    { name: 'Opaque composition', node: composition, width: 480, height: 320 },
+    { name: 'Repositioned clone', node: clone, width: 400, height: 280 },
+    { name: 'Scaled imported group', node: imported, width: 360, height: 240 },
+    { name: 'Attached nested layers', node: imported.querySelector('#library-layers'), width: 480, height: 320 },
+    { name: 'Detached nested layers', node: detached, width: 240, height: 180 },
+    { name: 'Individual object', node: marker, width: 480, height: 320 }
+];
+
+document.querySelector('#export').onclick = async () => {
+    const output = document.querySelector('#outputs');
+    output.replaceChildren();
+    for (const item of exports) {
+        programmaticCanvas.width = item.width;
+        programmaticCanvas.height = item.height;
+        programmaticCanvas.redraw(item.node);
+        await programmaticCanvas.canvasDocument.ready;
+        const blob = await new Promise(resolve => programmaticCanvas.toBlob(resolve, 'image/png'));
+        if (!blob) throw new Error(`PNG export failed: ${item.name}`);
+        const image = document.createElement('img');
+        image.alt = item.name;
+        image.width = item.width;
+        image.height = item.height;
+        image.src = URL.createObjectURL(blob);
+        const figure = document.createElement('figure');
+        const caption = document.createElement('figcaption');
+        caption.textContent = `${item.name} — ${item.width} × ${item.height}`;
+        figure.append(image, caption);
+        output.appendChild(figure);
+    }
+    document.querySelector('#exportStatus').textContent = 'All PNG exports completed sequentially on the same surface.';
+};
+</script>
+</body>
+</html>

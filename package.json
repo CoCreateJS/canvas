@@ -22,7 +22,7 @@
     "build": "webpack --mode=production --config webpack.config.js",
     "dev": "webpack --config webpack.config.js --watch",
     "test": "node test/test.mjs",
-    "test:browser": "node test/browser-test.mjs && node test/browser-type-test.mjs",
+    "test:browser": "node test/browser-test.mjs && node test/browser-type-test.mjs && node test/browser-composition-test.mjs",
     "benchmark": "node test/benchmark.mjs",
     "benchmark:browser": "node test/browser-benchmark.mjs",
     "profile:memory": "node test/memory-profile.mjs"
