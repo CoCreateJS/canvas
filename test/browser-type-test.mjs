@@ -16,7 +16,20 @@ const browser = await chromium.launch({ executablePath, args: ['--no-sandbox', '
 try {
   const page = await browser.newPage();
   page.on('pageerror', error => { throw error; });
-  await page.setContent('<canvas id="surface" width="180" height="100" style="position:absolute;left:0;top:0"></canvas>');
+  await page.route('http://canvas.test/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/page') return route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<base href="http://canvas.test/assets/"><canvas id="surface" width="180" height="100" style="position:absolute;left:0;top:0"></canvas>'
+    });
+    return route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#20c050"/></svg>'
+    });
+  });
+  await page.goto('http://canvas.test/page');
   await page.addScriptTag({ path: resolve(root, 'dist/CoCreate-canvas.min.js') });
   const result = await page.evaluate(async () => {
     const fail = message => { throw new Error(message); };
@@ -224,7 +237,47 @@ try {
       for (const stream of streams) for (const track of stream.getTracks()) track.stop();
       frame.remove();
     }
-    return `PASS: ${cases.length} graphical objects plus native video, shared properties, path commands, rendering pixels, reactivity, geometry, transforms, hits and serialization`;
+
+    const NativeImage = window.Image;
+    let imageCreations = 0;
+    window.Image = class extends NativeImage {
+      constructor() { super(); imageCreations++; }
+    };
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 56;
+    sourceCanvas.height = 12;
+    const sourceDocument = CoCreate.canvas.createDocument(sourceCanvas);
+    const dataSourceCanvas = document.createElement('canvas');
+    dataSourceCanvas.width = dataSourceCanvas.height = 8;
+    dataSourceCanvas.getContext('2d').fillStyle = '#20c050';
+    dataSourceCanvas.getContext('2d').fillRect(0, 0, 8, 8);
+    const dataSource = dataSourceCanvas.toDataURL();
+    const blobSource = URL.createObjectURL(new Blob([
+      '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#20c050"/></svg>'
+    ], { type: 'image/svg+xml' }));
+    const sourceNodes = [
+      sourceDocument.createElement('image', { x: 0, width: 8, height: 8, src: 'http://canvas.test/assets/shared.svg' }),
+      sourceDocument.createElement('image', { x: 12, width: 8, height: 8, src: 'shared.svg' }),
+      sourceDocument.createElement('image', { x: 24, width: 8, height: 8, src: dataSource }),
+      sourceDocument.createElement('image', { x: 36, width: 8, height: 8, src: blobSource }),
+      sourceDocument.createElement('rectangle', {
+        x: 48, width: 8, height: 8,
+        fill: { type: 'pattern', src: dataSource, repetition: 'repeat' }
+      })
+    ];
+    for (const node of sourceNodes) sourceDocument.appendChild(node);
+    sourceDocument.redraw();
+    await sourceDocument.ready;
+    sourceDocument.redraw();
+    const sourceContext = sourceCanvas.getContext('2d');
+    for (const x of [4, 16, 28, 40, 52])
+      ok(sourceContext.getImageData(x, 4, 1, 1).data[3] === 255, `source at x=${x} renders`);
+    ok(imageCreations === 4, 'image and pattern references to the same URL reuse one cached native image');
+    sourceDocument.destroy();
+    ok((await fetch(blobSource)).ok, 'Canvas does not revoke an externally created Blob URL');
+    URL.revokeObjectURL(blobSource);
+    window.Image = NativeImage;
+    return `PASS: ${cases.length} graphical objects plus native video and URL sources, shared properties, path commands, rendering pixels, reactivity, geometry, transforms, hits and serialization`;
   });
   console.log(result);
 } finally {
