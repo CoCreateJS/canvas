@@ -169,11 +169,11 @@ try {
       video.playsInline = true;
       doc.body.appendChild(video);
       video.srcObject = stream;
-      await video.play();
-      await new Promise((resolve, reject) => {
+      const frameReady = new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Video frame timeout')), 5000);
         video.requestVideoFrameCallback(() => { clearTimeout(timer); resolve(); });
       });
+      await Promise.all([video.play(), frameReady]);
       video.pause();
       return video;
     }
