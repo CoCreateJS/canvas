@@ -8,6 +8,12 @@ function nativeSourceType(source){
  if(tag==='[object HTMLImageElement]'||tag==='[object SVGImageElement]'||tag==='[object HTMLVideoElement]'||tag==='[object HTMLCanvasElement]'||tag==='[object OffscreenCanvas]'||tag==='[object ImageBitmap]'||tag==='[object VideoFrame]')return tag.slice(8,-1);
  return null;
 }
+function blobSourceType(source){
+ if(!source||typeof source!=='object')return null;
+ let tag;try{tag=Object.prototype.toString.call(source)}catch{return null}
+ return tag==='[object File]'?'File':tag==='[object Blob]'?'Blob':null;
+}
+const nativeSourceReference=source=>!!(nativeSourceType(source)||blobSourceType(source));
 const blocked = new Set(['__proto__','constructor','prototype','children','type','_id','parentElement','parentNode','ownerDocument','isConnected','nodeName','nodeType','tagName']);
 const selectorCache = new Map();
 function compile(selector) {
@@ -33,7 +39,7 @@ function notify(target, record, values) {
   for(let n=target;n;n=n.parentNode) for(const [observer,options] of subscriptions.get(n)||[]) {
     if(delivered.has(observer)||n!==target&&!options.subtree||!options[record.type]) continue;
     if(record.type==='attributes'&&options.attributeFilter&&!options.attributeFilter.includes(record.attributeName)) continue;
-    delivered.add(observer); observer.enqueue({...record,target,...(values?{oldValue:nativeSourceType(values[0])?values[0]:copy(values[0]),newValue:nativeSourceType(values[1])?values[1]:copy(values[1])}:{})});
+    delivered.add(observer); observer.enqueue({...record,target,...(values?{oldValue:nativeSourceReference(values[0])?values[0]:copy(values[0]),newValue:nativeSourceReference(values[1])?values[1]:copy(values[1])}:{})});
   }
 }
 export class CanvasMutationObserver {
@@ -53,7 +59,7 @@ export class CanvasEvent {
 }
 function subtree(n){const out=[n];for(let i=0;i<out.length;i++)for(const c of owners.get(out[i]).list)out.push(c);return out}
 function importCanvasNode(document,node,deep){if(!owners.has(node)||!node.type)throw new TypeError('Expected Canvas node');function cloneData(item,includeChildren){const data={};for(const key of Object.keys(item)){if(key==='children')continue;data[key]=copy(item[key])}const nativeSrc=owners.get(item).nativeSrc;if(nativeSrc)data.src=nativeSrc;if(includeChildren)data.children=owners.get(item).list.map(child=>cloneData(child,true));else data.children=[];delete data._id;return data}return document.createElement(node.type,cloneData(node,deep))}
-function copyElementInput(data){const result={};for(const key of Object.keys(data||{})){if(key==='children'||key==='objects')continue;const value=data[key];result[key]=key==='src'&&nativeSourceType(value)?value:copy(value)}const children=data?.children??data?.objects;if(Array.isArray(children))result.children=children.map(child=>copyElementInput(child));return result}
+function copyElementInput(data){const result={};for(const key of Object.keys(data||{})){if(key==='children'||key==='objects')continue;const value=data[key];result[key]=key==='src'&&nativeSourceReference(value)?value:copy(value)}const children=data?.children??data?.objects;if(Array.isArray(children))result.children=children.map(child=>copyElementInput(child));return result}
 function pathKeys(path){const keys=String(path).split('.');if(keys.some(k=>!k||['__proto__','constructor','prototype'].includes(k)))throw new Error('Invalid path');return keys}
 const tree = {
  get childNodes(){return this.children}, get firstChild(){return this.firstElementChild}, get lastChild(){return this.lastElementChild},
@@ -75,6 +81,7 @@ export const CanvasObject = Object.create(tree,Object.getOwnPropertyDescriptors(
  get nextSibling(){return this.nextElementSibling},get previousSibling(){return this.previousElementSibling},
  getValue(path){let value=this.toJSON();if(path!==undefined){const keys=pathKeys(path);if(keys.length===1&&keys[0]==='src'&&owners.get(this).nativeSrc)return this.src;for(const key of keys)value=value?.[key]}return copy(value)},
  setValue(value,path){if(path===undefined)throw new TypeError('Property path required');const keys=pathKeys(path);let target=this;for(let i=0;i<keys.length-1;i++){if(!Object.hasOwn(target,keys[i])||!target[keys[i]]||typeof target[keys[i]]!=='object')throw new Error('Unknown path');target=target[keys[i]]}target[keys.at(-1)]=value},
+ get source(){const state=owners.get(this);if(!state?.resolveSource)return null;const resolved=state.resolveSource(this.src,this.type==='video'?'video':'image');if(!resolved)return null;if(Object.hasOwn(resolved,'image')&&Object.hasOwn(resolved,'status'))return resolved.status==='failed'||resolved.status==='destroyed'?null:resolved.image;return resolved},
  get ownerDocument(){return owners.get(this).root},get parentNode(){return owners.get(this).parent||null},get nodeType(){return 1},get nodeName(){return this.type},get tagName(){return this.type},
  get children(){return Object.freeze([...owners.get(this).list])},get parentElement(){const p=this.parentNode;return p?.nodeType===1?p:null},
  get nextElementSibling(){const p=this.parentNode;return (p&&owners.get(p).list[owners.get(p).list.indexOf(this)+1])||null},get previousElementSibling(){const p=this.parentNode;return (p&&owners.get(p).list[owners.get(p).list.indexOf(this)-1])||null},
@@ -155,8 +162,19 @@ const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[
 function matrix(n){const r=num(n.rotate)*Math.PI/180,c=Math.cos(r),s=Math.sin(r),x=num(n.scaleX,1),y=num(n.scaleY,1);return [c*x,s*x,-s*y,c*y,num(n.x),num(n.y)]}
 function world(n){let m=[1,0,0,1,0,0];const chain=[];for(let p=n;p?.type;p=p.parentNode)chain.unshift(p);for(const p of chain)m=mul(m,matrix(p));return m}
 function inversePoint(m,x,y){const det=m[0]*m[3]-m[1]*m[2];if(!det)return null;x-=m[4];y-=m[5];return [(m[3]*x-m[2]*y)/det,(-m[1]*x+m[0]*y)/det]}
-export function createDocument(canvas=null,{uuid=cocreateUuid}={}){const ctx=canvas?.getContext('2d');let pending=null,destroyed=false;const images=new Map(),properties=new Set(),noClips=[];let renderEpoch=0,renderTarget,pendingTarget,pendingFull=false;if(ctx)for(let p=Object.getPrototypeOf(ctx);p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const k of Object.getOwnPropertyNames(p))if(Object.getOwnPropertyDescriptor(p,k)?.set)properties.add(k);function resolveSource(src,type='image'){
+export function createDocument(canvas=null,{uuid=cocreateUuid}={}){const ctx=canvas?.getContext('2d');let pending=null,destroyed=false;const images=new Map(),blobResources=new WeakMap(),properties=new Set(),noClips=[];let renderEpoch=0,renderTarget,pendingTarget,pendingFull=false;if(ctx)for(let p=Object.getPrototypeOf(ctx);p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const k of Object.getOwnPropertyNames(p))if(Object.getOwnPropertyDescriptor(p,k)?.set)properties.add(k);function resolveSource(src,type='image'){
  if(nativeSourceType(src))return src;
+ const touch=resource=>{if(resource.status==='pending'){resource.renderEpoch=renderEpoch;resource.renderTarget=renderTarget}return resource};
+ let objectURL=null,blobSource,blobMap;
+ if(blobSourceType(src)){
+  if(!ctx||destroyed)return null;
+  blobSource=src;
+  blobMap=blobResources.get(src);
+  if(blobMap?.has(type))return touch(blobMap.get(type));
+  const api=canvas.ownerDocument?.defaultView?.URL||globalThis.URL;
+  try{objectURL={api,url:api.createObjectURL(src),revoked:false}}catch{return null}
+  src=objectURL.url;
+ }
  if(typeof src!=='string'||!src)return null;
  if(src.startsWith('selector:')){
   const selector=src.slice(9);
@@ -165,26 +183,28 @@ export function createDocument(canvas=null,{uuid=cocreateUuid}={}){const ctx=can
  }
  let url=src;
  if(type==='video'){
-  if(src.startsWith('url:'))url=src.slice(4);
+  if(objectURL)url=objectURL.url;
+  else if(src.startsWith('url:'))url=src.slice(4);
   else {try{return canvas?.ownerDocument?.querySelector(src)||null}catch{return null}}
   if(!url.trim())return null;
  }
- if(!ctx||destroyed)return null;
+ if(!ctx||destroyed){if(objectURL)try{objectURL.api.revokeObjectURL(objectURL.url)}catch{}return null}
  const key=type+'\0'+url;
  if(images.has(key)){
   const cached=images.get(key);
-  if(cached.status==='pending'){cached.renderEpoch=renderEpoch;cached.renderTarget=renderTarget}
-  return cached;
+  if(objectURL)try{objectURL.api.revokeObjectURL(objectURL.url)}catch{}
+  return touch(cached);
  }
- const image=type==='video'?canvas.ownerDocument.createElement('video'):new Image();
+ let image;try{image=type==='video'?canvas.ownerDocument.createElement('video'):new Image()}catch{if(objectURL){objectURL.revoked=true;try{objectURL.api.revokeObjectURL(objectURL.url)}catch{}}return null}
  let resolve;
- const resource={kind:type,image,status:'pending',renderEpoch,renderTarget,ready:new Promise(r=>resolve=r),cleanup:null,settle(status){
+ const resource={kind:type,image,status:'pending',renderEpoch,renderTarget,ready:new Promise(r=>resolve=r),cleanup:null,objectURL,settle(status){
   if(resource.status!=='pending')return false;
   resource.status=status;resource.renderTarget=undefined;resource.renderEpoch=0;
   resource.cleanup?.();resource.cleanup=null;resolve(status);return true
  }};
  const active=()=>!destroyed&&images.get(key)===resource;
  images.set(key,resource);
+ if(objectURL){if(!blobMap)blobResources.set(blobSource,blobMap=new Map());blobMap.set(type,resource)}
  if(type==='video'){
   const settle=(status)=>{
    const target=resource.renderTarget,epoch=resource.renderEpoch;
@@ -224,13 +244,14 @@ const root=Object.create(tree);owners.set(root,{root,list:[],ids:new Map()});asy
   const input=copyElementInput(data),{children,type:storedType,...props}=input;
   for(const k of Object.keys(props))if(k!=='_id'&&(blocked.has(k)||k in types.get(type)))throw new Error('Reserved property '+k);
   if(props._id!==undefined&&(typeof props._id!=="string"||!props._id))throw new TypeError("Invalid internal ID");
-  const nativeSrc=nativeSourceType(props.src)?props.src:undefined;
+  const nativeSrc=nativeSourceReference(props.src)?props.src:undefined;
   if(nativeSrc)delete props.src;
   const raw=Object.assign(Object.create(types.get(type)),props,{type,_id:props._id||uuid()}),cache=new WeakMap();
   function current(path,target){let v=raw;for(const k of path)v=v?.[k];return v===target}
   function nested(v,path){if(!v||typeof v!=="object")return v;if(cache.has(v))return cache.get(v);const p=new Proxy(v,{get(t,k){return nested(Reflect.get(t,k),[...path,k])},set(t,k,v){if(blocked.has(k))throw Error('Reserved property');const before=t[k],after=copy(v),ok=Reflect.set(t,k,after);if(ok&&current(path,t)&&!Object.is(before,after)){changed(node,[...path,k],before,after);if(node.isConnected)root.invalidate()}return ok},defineProperty(){throw new TypeError("Use property assignment")},setPrototypeOf(){throw new TypeError("Protected value")},preventExtensions(){throw new TypeError("Protected value")},deleteProperty(t,k){if(blocked.has(k))throw Error("Reserved property");const before=t[k],exists=Object.hasOwn(t,k),ok=Reflect.deleteProperty(t,k);if(ok&&exists&&current(path,t)){changed(node,[...path,k],before,undefined);if(node.isConnected)root.invalidate()}return ok}});cache.set(v,p);return p}
   const state={root,list:[],parent:null,boundsHit:!!types.get(type).boundsHitTest,hasStroke:hasStroke(raw),clipPath:raw.clipPath,nativeSrc};
-  const node=new Proxy(raw,{get(t,k,r){if(k==='src'&&state.nativeSrc)return state.nativeSrc;const v=Reflect.get(t,k,r);return Object.hasOwn(t,k)?nested(v,[k]):v},set(t,k,v){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=k==='src'&&state.nativeSrc?state.nativeSrc:t[k];let after,ok;if(k==='src'&&nativeSourceType(v)){state.nativeSrc=v;delete t.src;after=v;ok=true}else{if(k==='src')state.nativeSrc=undefined;after=copy(v);ok=Reflect.set(t,k,after)}if(ok&&!Object.is(before,after)){if(k==='stroke'||k==='strokeStyle')state.hasStroke=hasStroke(raw);if(k==='clipPath')state.clipPath=after;changed(node,[k],before,after);if(node.isConnected)root.invalidate()}return ok},defineProperty(){throw new TypeError("Use property assignment")},setPrototypeOf(){throw new TypeError("Protected node")},preventExtensions(){throw new TypeError("Protected node")},deleteProperty(t,k){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=k==='src'&&state.nativeSrc?state.nativeSrc:t[k],exists=k==='src'?!!state.nativeSrc||Object.hasOwn(t,k):Object.hasOwn(t,k);if(k==='src')state.nativeSrc=undefined;const ok=Reflect.deleteProperty(t,k);if(ok&&exists){if(k==='stroke'||k==='strokeStyle')state.hasStroke=hasStroke(raw);if(k==='clipPath')state.clipPath=undefined;changed(node,[k],before,undefined);if(node.isConnected)root.invalidate()}return ok}});
+  const node=new Proxy(raw,{get(t,k,r){if(k==='src'&&state.nativeSrc)return state.nativeSrc;const v=Reflect.get(t,k,r);return Object.hasOwn(t,k)?nested(v,[k]):v},set(t,k,v){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=k==='src'&&state.nativeSrc?state.nativeSrc:t[k];let after,ok;if(k==='src'&&nativeSourceReference(v)){state.nativeSrc=v;delete t.src;after=v;ok=true}else{if(k==='src')state.nativeSrc=undefined;after=copy(v);ok=Reflect.set(t,k,after)}if(ok&&!Object.is(before,after)){if(k==='stroke'||k==='strokeStyle')state.hasStroke=hasStroke(raw);if(k==='clipPath')state.clipPath=after;changed(node,[k],before,after);if(node.isConnected)root.invalidate()}return ok},defineProperty(){throw new TypeError("Use property assignment")},setPrototypeOf(){throw new TypeError("Protected node")},preventExtensions(){throw new TypeError("Protected node")},deleteProperty(t,k){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=k==='src'&&state.nativeSrc?state.nativeSrc:t[k],exists=k==='src'?!!state.nativeSrc||Object.hasOwn(t,k):Object.hasOwn(t,k);if(k==='src')state.nativeSrc=undefined;const ok=Reflect.deleteProperty(t,k);if(ok&&exists){if(k==='stroke'||k==='strokeStyle')state.hasStroke=hasStroke(raw);if(k==='clipPath')state.clipPath=undefined;changed(node,[k],before,undefined);if(node.isConnected)root.invalidate()}return ok}});
+  state.resolveSource=resolveSource;
   owners.set(node,state);
   for(const c of children||[])node.appendChild(root.createElement(c.type,c));
   return node
@@ -244,4 +265,4 @@ const root=Object.create(tree);owners.set(root,{root,list:[],ids:new Map()});asy
  getValue(){return this.toJSON()},
  load(value){const input=copy(value);const list=input.children??input.objects;if(!Array.isArray(list))throw new TypeError('Expected children array');const next=list.map(n=>this.createElement(n.type,n));const seen=new Set();for(const n of next)for(const item of subtree(n)){if(seen.has(item._id))throw new Error('Duplicate internal ID');seen.add(item._id)}for(const n of [...owners.get(this).list])n.remove();for(const n of next)this.appendChild(n);return this}
 
-});Object.defineProperties(root,{children:{get:()=>Object.freeze([...owners.get(root).list])},ready:{get:waitForResources}});if(canvas){const handlers=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick']){const fn=e=>{const target=root.elementFromPoint(e.clientX,e.clientY)||root;const event=new CanvasEvent(type,{bubbles:true,cancelable:e.cancelable,clientX:e.clientX,clientY:e.clientY,pointerId:e.pointerId,button:e.button,buttons:e.buttons});if(!target.dispatchEvent(event))e.preventDefault()};canvas.addEventListener(type,fn);handlers.push([type,fn])}root.destroy=()=>{destroyed=true;if(pending!==null){cancelAnimationFrame(pending);pending=null}pendingTarget=undefined;pendingFull=false;renderTarget=undefined;renderEpoch++;for(const resource of images.values()){resource.settle('destroyed');resource.image.onload=null;resource.image.onerror=null;if(resource.kind==='video'){resource.image.removeAttribute('src');resource.image.load()}}images.clear();for(const [type,fn] of handlers)canvas.removeEventListener(type,fn)}}return root}
+});Object.defineProperties(root,{children:{get:()=>Object.freeze([...owners.get(root).list])},ready:{get:waitForResources}});if(canvas){const handlers=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick']){const fn=e=>{const target=root.elementFromPoint(e.clientX,e.clientY)||root;const event=new CanvasEvent(type,{bubbles:true,cancelable:e.cancelable,clientX:e.clientX,clientY:e.clientY,pointerId:e.pointerId,button:e.button,buttons:e.buttons});if(!target.dispatchEvent(event))e.preventDefault()};canvas.addEventListener(type,fn);handlers.push([type,fn])}root.destroy=()=>{destroyed=true;if(pending!==null){cancelAnimationFrame(pending);pending=null}pendingTarget=undefined;pendingFull=false;renderTarget=undefined;renderEpoch++;for(const resource of images.values()){resource.settle('destroyed');resource.image.onload=null;resource.image.onerror=null;if(resource.kind==='video'){resource.image.removeAttribute('src');resource.image.load()}if(resource.objectURL&&!resource.objectURL.revoked){resource.objectURL.revoked=true;if(resource.kind!=='video')resource.image.removeAttribute('src');try{resource.objectURL.api.revokeObjectURL(resource.objectURL.url)}catch{}}}images.clear();for(const [type,fn] of handlers)canvas.removeEventListener(type,fn)}}return root}
