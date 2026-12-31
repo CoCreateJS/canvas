@@ -108,6 +108,26 @@ register('path',{buildPath(c){buildCommands(c,this.commands)},localBounds(){retu
 register('text',{boundsHitTest:true,fillable:false,draw(c){c.font=this.font||'16px sans-serif';const a=[String(this.text??''),0,0];if(this.maxWidth!=null)a.push(num(this.maxWidth));if(this.fill!==null)c.fillText(...a);if(this.stroke!=null||this.strokeStyle!=null)c.strokeText(...a)},localBounds(c){if(!c)return [0,-16,String(this.text||'').length*8,0];c.save();c.font=this.font||'16px sans-serif';const m=c.measureText(this.text||'');c.restore();return [-m.actualBoundingBoxLeft,-m.actualBoundingBoxAscent,m.actualBoundingBoxRight,m.actualBoundingBoxDescent]}});
 register('group',{});
 register('image',{boundsHitTest:true,draw(c,runtime){const i=runtime.image(this.src)?.image;if(!i?.complete||!i.naturalWidth)return;const crop=this.crop,w=num(this.width,crop?.width??i.naturalWidth),h=num(this.height,crop?.height??i.naturalHeight);if(crop)c.drawImage(i,num(crop.x),num(crop.y),num(crop.width,i.naturalWidth),num(crop.height,i.naturalHeight),0,0,w,h);else c.drawImage(i,0,0,w,h)},localBounds(c,runtime){const i=runtime?.image(this.src)?.image;return [0,0,num(this.width,this.crop?.width??i?.naturalWidth??0),num(this.height,this.crop?.height??i?.naturalHeight??0)]}});
+register('video',{
+    boundsHitTest:true,
+    draw(context){
+        let video;
+        if(typeof this.src!=='string'||!this.src.trim())return;
+        try{
+            video=this.ownerDocument.surface?.ownerDocument?.querySelector(this.src);
+        }catch{
+            return;
+        }
+        const width=Number(this.width??0),height=Number(this.height??0);
+        if(video?.tagName==='VIDEO'&&video.readyState>=2&&Number.isFinite(width)&&Number.isFinite(height)&&width>0&&height>0){
+            context.drawImage(video,0,0,width,height);
+        }
+    },
+    localBounds(){
+        const width=Number(this.width??0),height=Number(this.height??0);
+        return [0,0,Number.isFinite(width)&&width>0?width:0,Number.isFinite(height)&&height>0?height:0];
+    }
+});
 const mappings={fill:'fillStyle',stroke:'strokeStyle',opacity:'globalAlpha',strokeWidth:'lineWidth',blend:'globalCompositeOperation'};
 const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
 function matrix(n){const r=num(n.rotate)*Math.PI/180,c=Math.cos(r),s=Math.sin(r),x=num(n.scaleX,1),y=num(n.scaleY,1);return [c*x,s*x,-s*y,c*y,num(n.x),num(n.y)]}
