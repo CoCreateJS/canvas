@@ -39,6 +39,7 @@ Selectors support one simple type, `*`, id, class, or attribute selector at a ti
 | `path` | `commands: [[method, ...args], ...]`, `fillRule` | Fill and/or stroke | Conservative command bounds and native path hit testing |
 | `text` | `text`, `font`, `maxWidth` | Fill and/or stroke text | Canvas text metrics for bounds; bounds-based hit testing |
 | `image` | `src`, `width`, `height`, `crop` | Native image drawing; no shape fill/stroke | Image rectangle bounds and hit testing |
+| `video` | `src` (DOM CSS selector), `width`, `height` | Native video frame drawing; no shape fill/stroke | Rectangle bounds and hit testing |
 | `group` | `children`, optional `clipPath` | No direct paint; applies transforms/clipping to descendants | Descendant geometry and clipping-aware hit testing |
 
 Every object inherits shared `CanvasObject` behavior for path painting, fill/stroke rules, and hit testing. Shared transform properties are `x`, `y`, `rotate` (degrees), `scaleX`, and `scaleY`. Shared state and paint properties are `hidden`, `pointerEvents`, `fill`, `stroke`, `fillRule`, `strokeWidth`, `opacity`, and `blend`; `clipPath` accepts serializable path commands. `lineDash` maps to `setLineDash`. Other native Canvas 2D context properties are applied when the running browser exposes their setters, including line caps/joins, shadows, compositing, filters, image smoothing, and text alignment/baseline/direction.
@@ -194,6 +195,54 @@ const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 ```
 
 Failed resources settle without rejecting readiness. Discovered resources stay cached for the document lifetime. A removed or replaced pending resource can still delay readiness, and a stalled request can keep it pending. Hidden resources are discovered when rendering or another existing resource consumer reaches them; readiness cannot anticipate an unencountered detached target. Resource settlement preserves the applicable target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable version of this workflow.
+
+## Video compositions
+
+The built-in `video` graphical type draws an existing native HTML video element. Its `src` is a CSS selector in the HTML document owning the Canvas surface, not a media URL. Supply positive finite width and height. Missing, invalid or unready sources draw nothing. Source selectors are resolved on each redraw, so replacing the matching element does not require replacing the graphical node. Both elements can live inside the same iframe; selectors do not cross document boundaries.
+
+Canvas does not load media, control playback, observe frames or schedule video redraws. With standalone Canvas, call `canvas.redraw()` after native media readiness, seeking or other desired frame updates. With CoCreate Elements loaded, its existing Video and Events APIs can request redraws declaratively:
+
+```html
+<video id="movie" src="/video.mp4" muted playsinline controls
+    video-controls="preview"
+    video-on="loadstart,loadeddata,frame,seeked"
+    video.$redraw="$undefined"></video>
+
+<canvas id="preview" width="640" height="360" canvas='{
+    "width":640,"height":360,
+    "objects":[
+        {"type":"video","src":"#movie","width":640,"height":360},
+        {"type":"rectangle","x":600,"y":320,"width":20,"height":20,"fill":"red"}
+    ]
+}'></canvas>
+```
+
+Multiple graphical video objects can reference the same source or different native video elements. They inherit the usual transforms, clipping, opacity, layer ordering, serialization and rectangular hit testing. Native playback coordination does not guarantee synchronized frames.
+
+Migration: remove any application-level `register("video", ...)` call when adopting this built-in type. Duplicate registrations are rejected; existing compatible serialized video objects need no changes.
+
+### Frame and composition exports
+
+Use the same native export workflow as other graphical objects:
+
+```js
+async function capture(canvas, node) {
+    canvas.redraw(node);
+    await canvas.canvasDocument.ready;
+    return new Promise((resolve, reject) => {
+        canvas.toBlob(blob => {
+            if (blob) resolve(blob);
+            else reject(new Error('Canvas export failed'));
+        }, 'image/png');
+    });
+}
+```
+
+Wait for native `loadeddata` before the first capture and for `seeked` after changing a paused video's position. Canvas document readiness covers discovered image and pattern resources, not native video readiness. Explicit redraw captures the available native frame; encoding without redraw captures the existing surface, which may lag playback. Native seeking does not guarantee frame-accurate extraction.
+
+Passing a graphical video node to capture excludes siblings but preserves the attached ancestor state and surface dimensions; it does not crop to the node bounds. For a full composition omit the node. Restore the full preview with `canvas.redraw()` after a targeted capture. For uninterrupted playback and sequential thumbnails, use a separate native video and temporary export Canvas, with the graphical selector pointing to that video. Reuse the export surface, seek sequentially, redraw and encode each position. For alternate dimensions, import the composition into a separate document and scale an outer group. Destroy temporary Canvas documents and release temporary media resources when finished.
+
+Native image encoding follows browser format support and origin-clean restrictions. No encoded video export or audio mixing is provided.
 
 ## Development
 
