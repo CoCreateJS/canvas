@@ -81,6 +81,35 @@ export const CanvasObject = Object.create(tree,Object.getOwnPropertyDescriptors(
 }));
 export function register(type,definition){if(typeof type!=="string"||!type||types.has(type))throw new Error("Invalid or duplicate type");const prototype=Object.create(CanvasObject,Object.getOwnPropertyDescriptors(definition));types.set(type,prototype);return prototype}
 const num=(v,d=0)=>Number(v??d);
+function graphicalSource(value){return value&&value.image?value.image:value}
+function graphicalDimensions(source){
+ if(source?.tagName==='IMG')return [Number(source.naturalWidth)||0,Number(source.naturalHeight)||0];
+ if(source?.tagName==='VIDEO')return [Number(source.videoWidth)||0,Number(source.videoHeight)||0];
+ if(source?.tagName==='CANVAS')return [Number(source.width)||0,Number(source.height)||0];
+ return [0,0];
+}
+function isDrawable(value){
+ const source=graphicalSource(value);
+ if(value?.image&&value.status!=='loaded')return false;
+ if(source?.tagName==='IMG')return !!source.complete&&source.naturalWidth>0;
+ if(source?.tagName==='VIDEO')return source.readyState>=2&&source.videoWidth>0&&source.videoHeight>0;
+ if(source?.tagName==='CANVAS')return source.width>0&&source.height>0;
+ return false;
+}
+function drawGraphicalSource(context,node,runtime,type){
+ const value=runtime.source(node.src,type),source=graphicalSource(value);
+ if(!isDrawable(value))return;
+ const [intrinsicWidth,intrinsicHeight]=graphicalDimensions(source),crop=node.crop;
+ const sourceWidth=num(crop?.width,intrinsicWidth),sourceHeight=num(crop?.height,intrinsicHeight);
+ const width=num(node.width,crop?.width??intrinsicWidth),height=num(node.height,crop?.height??intrinsicHeight);
+ if(!(width>0&&height>0&&sourceWidth>0&&sourceHeight>0))return;
+ if(crop)context.drawImage(source,num(crop.x),num(crop.y),sourceWidth,sourceHeight,0,0,width,height);
+ else context.drawImage(source,0,0,width,height);
+}
+function graphicalBounds(node,runtime,type){
+ const source=graphicalSource(runtime?.source(node.src,type)),[intrinsicWidth,intrinsicHeight]=graphicalDimensions(source),crop=node.crop;
+ return [0,0,num(node.width,crop?.width??intrinsicWidth),num(node.height,crop?.height??intrinsicHeight)];
+}
 const degreesToRadians=Math.PI/180;
 function applyTransform(ctx,node){const x=num(node.x),y=num(node.y);if(x||y)ctx.translate(x,y);const angle=num(node.rotate);if(angle)ctx.rotate(angle*degreesToRadians);const scaleX=num(node.scaleX,1),scaleY=num(node.scaleY,1);if(scaleX!==1||scaleY!==1)ctx.scale(scaleX,scaleY)}
 function hasFill(n){return n.fill!==null&&(n.fill!==undefined||n.fillable!==false&&n.stroke==null&&n.strokeStyle==null)}
@@ -93,7 +122,7 @@ function polygonHit(x,y,points){let hit=false;for(let i=0,j=(points||[]).length-
 const pathMethods=new Set(['moveTo','lineTo','quadraticCurveTo','bezierCurveTo','arc','arcTo','ellipse','rect','roundRect','closePath']);
 function buildCommands(c,commands=[]){for(const command of commands){if(!Array.isArray(command)||!pathMethods.has(command[0])||typeof c[command[0]]!=='function')throw new TypeError('Invalid path command');c[command[0]](...command.slice(1))}}
 function commandBounds(commands=[]){const points=[];for(const a of commands){if(!Array.isArray(a))continue;const op=a[0],v=a.slice(1).map(Number);if(op==='moveTo'||op==='lineTo')points.push([v[0],v[1]]);else if(op==='quadraticCurveTo')points.push([v[0],v[1]],[v[2],v[3]]);else if(op==='bezierCurveTo')points.push([v[0],v[1]],[v[2],v[3]],[v[4],v[5]]);else if(op==='rect'||op==='roundRect'){const [x,y,w,h]=v;points.push([x,y],[x+w,y+h])}else if(op==='arc'){const [x,y,r]=v;points.push([x-Math.abs(r),y-Math.abs(r)],[x+Math.abs(r),y+Math.abs(r)])}else if(op==='ellipse'){const [x,y,rx,ry,angle=0]=v,w=Math.hypot(rx*Math.cos(angle),ry*Math.sin(angle)),h=Math.hypot(rx*Math.sin(angle),ry*Math.cos(angle));points.push([x-w,y-h],[x+w,y+h])}else if(op==='arcTo'){const [x1,y1,x2,y2,r]=v,p=Math.abs(r);points.push([x1-p,y1-p],[x1+p,y1+p],[x2-p,y2-p],[x2+p,y2+p])}}return pointsBounds(points)}
-function gradient(c,value,runtime){if(!value||typeof value!=='object')return value;if(value.type==='pattern'){const image=runtime.source(value.src)?.image,pattern=image?.complete&&image.naturalWidth?c.createPattern(image,value.repetition||'repeat'):null;if(pattern&&value.transform)pattern.setTransform(Object.fromEntries(['a','b','c','d','e','f'].map((k,i)=>[k,num(value.transform[i],[1,0,0,1,0,0][i])])));return pattern}let g;switch(value.type){case'linear-gradient':g=c.createLinearGradient(num(value.x0),num(value.y0),num(value.x1),num(value.y1));break;case'radial-gradient':g=c.createRadialGradient(num(value.x0),num(value.y0),num(value.r0),num(value.x1),num(value.y1),num(value.r1));break;case'conic-gradient':g=c.createConicGradient(num(value.angle),num(value.x),num(value.y));break;default:return value}for(const stop of value.stops||[])g.addColorStop(num(stop[0]),String(stop[1]));return g}
+function gradient(c,value,runtime){if(!value||typeof value!=='object')return value;if(value.type==='pattern'){const resolved=runtime.source(value.src),image=graphicalSource(resolved),pattern=image?.tagName==='IMG'&&isDrawable(resolved)?c.createPattern(image,value.repetition||'repeat'):null;if(pattern&&value.transform)pattern.setTransform(Object.fromEntries(['a','b','c','d','e','f'].map((k,i)=>[k,num(value.transform[i],[1,0,0,1,0,0][i])])));return pattern}let g;switch(value.type){case'linear-gradient':g=c.createLinearGradient(num(value.x0),num(value.y0),num(value.x1),num(value.y1));break;case'radial-gradient':g=c.createRadialGradient(num(value.x0),num(value.y0),num(value.r0),num(value.x1),num(value.y1),num(value.r1));break;case'conic-gradient':g=c.createConicGradient(num(value.angle),num(value.x),num(value.y));break;default:return value}for(const stop of value.stops||[])g.addColorStop(num(stop[0]),String(stop[1]));return g}
 const simpleRectangleKeys=new Set(['type','_id','id','class','x','y','width','height','fill']);
 function drawSimpleRectangle(ctx,node,topLevel,state){if(!topLevel||node.type!=='rectangle'||typeof node.fill!=='string'||state.list.length||node.hidden||node.stroke!=null||node.strokeStyle!=null||node.rotate||num(node.scaleX,1)!==1||num(node.scaleY,1)!==1)return false;for(const key of Object.keys(node))if(!simpleRectangleKeys.has(key))return false;const x=num(node.x),y=num(node.y),width=num(node.width),height=num(node.height),fillStyle=ctx.fillStyle;ctx.beginPath();ctx.rect(x,y,width,height);ctx.fillStyle=node.fill;ctx.fillRect(x,y,width,height);ctx.fillStyle=fillStyle;return true}
 function applyNodeState(ctx,node,runtime,properties){const state=owners.get(node);applyTransform(ctx,node);for(const k of Object.keys(node)){if(k==='lineDash'){if(Array.isArray(node[k]))ctx.setLineDash(node[k]);continue}const p=Object.hasOwn(mappings,k)?mappings[k]:k;if(!properties.has(p)||node[k]==null)continue;if(p==='globalAlpha')ctx.globalAlpha*=num(node[k],1);else if(p==='fillStyle'||p==='strokeStyle')ctx[p]=gradient(ctx,node[k],runtime);else ctx[p]=node[k]}const clip=state.clipPath;if(clip){ctx.beginPath();buildCommands(ctx,clip.commands||clip);ctx.clip(clip.fillRule||'nonzero')}}
@@ -107,27 +136,73 @@ register('polygon',{buildPath(c){const p=this.points||[];if(!p.length)return;c.m
 register('path',{buildPath(c){buildCommands(c,this.commands)},localBounds(){return commandBounds(this.commands)}});
 register('text',{boundsHitTest:true,fillable:false,draw(c){c.font=this.font||'16px sans-serif';const a=[String(this.text??''),0,0];if(this.maxWidth!=null)a.push(num(this.maxWidth));if(this.fill!==null)c.fillText(...a);if(this.stroke!=null||this.strokeStyle!=null)c.strokeText(...a)},localBounds(c){if(!c)return [0,-16,String(this.text||'').length*8,0];c.save();c.font=this.font||'16px sans-serif';const m=c.measureText(this.text||'');c.restore();return [-m.actualBoundingBoxLeft,-m.actualBoundingBoxAscent,m.actualBoundingBoxRight,m.actualBoundingBoxDescent]}});
 register('group',{});
-register('image',{boundsHitTest:true,draw(c,runtime){const i=runtime.source(this.src)?.image;if(!i?.complete||!i.naturalWidth)return;const crop=this.crop,w=num(this.width,crop?.width??i.naturalWidth),h=num(this.height,crop?.height??i.naturalHeight);if(crop)c.drawImage(i,num(crop.x),num(crop.y),num(crop.width,i.naturalWidth),num(crop.height,i.naturalHeight),0,0,w,h);else c.drawImage(i,0,0,w,h)},localBounds(c,runtime){const i=runtime?.source(this.src)?.image;return [0,0,num(this.width,this.crop?.width??i?.naturalWidth??0),num(this.height,this.crop?.height??i?.naturalHeight??0)]}});
-register('video',{
-    boundsHitTest:true,
-    draw(context,runtime){
-        const video=runtime.source(this.src,'video');
-        const width=Number(this.width??0),height=Number(this.height??0);
-        if(video?.tagName==='VIDEO'&&video.readyState>=2&&Number.isFinite(width)&&Number.isFinite(height)&&width>0&&height>0){
-            context.drawImage(video,0,0,width,height);
-        }
-    },
-    localBounds(){
-        const width=Number(this.width??0),height=Number(this.height??0);
-        return [0,0,Number.isFinite(width)&&width>0?width:0,Number.isFinite(height)&&height>0?height:0];
-    }
-});
+register('image',{boundsHitTest:true,draw(c,runtime){drawGraphicalSource(c,this,runtime,'image')},localBounds(c,runtime){return graphicalBounds(this,runtime,'image')}});
+register('video',{boundsHitTest:true,draw(c,runtime){drawGraphicalSource(c,this,runtime,'video')},localBounds(c,runtime){return graphicalBounds(this,runtime,'video')}});
 const mappings={fill:'fillStyle',stroke:'strokeStyle',opacity:'globalAlpha',strokeWidth:'lineWidth',blend:'globalCompositeOperation'};
 const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
 function matrix(n){const r=num(n.rotate)*Math.PI/180,c=Math.cos(r),s=Math.sin(r),x=num(n.scaleX,1),y=num(n.scaleY,1);return [c*x,s*x,-s*y,c*y,num(n.x),num(n.y)]}
 function world(n){let m=[1,0,0,1,0,0];const chain=[];for(let p=n;p?.type;p=p.parentNode)chain.unshift(p);for(const p of chain)m=mul(m,matrix(p));return m}
 function inversePoint(m,x,y){const det=m[0]*m[3]-m[1]*m[2];if(!det)return null;x-=m[4];y-=m[5];return [(m[3]*x-m[2]*y)/det,(-m[1]*x+m[0]*y)/det]}
-export function createDocument(canvas=null,{uuid=cocreateUuid}={}){const ctx=canvas?.getContext('2d');let pending=null,destroyed=false;const images=new Map(),properties=new Set(),noClips=[];let renderEpoch=0,renderTarget,pendingTarget,pendingFull=false;if(ctx)for(let p=Object.getPrototypeOf(ctx);p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const k of Object.getOwnPropertyNames(p))if(Object.getOwnPropertyDescriptor(p,k)?.set)properties.add(k);function resolveSource(src,type='image'){if(typeof src!=='string'||!src)return null;if(src.startsWith('selector:')){const selector=src.slice(9);if(!selector.trim())return null;try{return canvas?.ownerDocument?.querySelector(selector)||null}catch{return null}}if(type==='video'){if(src.startsWith('url:')){const url=src.slice(4);return url?{kind:'url',url}:null}try{return canvas?.ownerDocument?.querySelector(src)||null}catch{return null}}if(!ctx||destroyed)return null;if(images.has(src)){const cached=images.get(src);if(cached.status==='pending'){cached.renderEpoch=renderEpoch;cached.renderTarget=renderTarget}return cached}const image=new Image();let resolve;const resource={image,status:'pending',renderEpoch,renderTarget,ready:new Promise(r=>resolve=r),settle(status){if(resource.status!=='pending')return false;resource.status=status;resource.renderTarget=undefined;resource.renderEpoch=0;resolve(status);return true}};const active=()=>!destroyed&&images.get(src)===resource;images.set(src,resource);image.onload=()=>{if(!active()){resource.settle('destroyed');return}Promise.resolve().then(()=>typeof image.decode==='function'?image.decode():undefined).then(()=>{if(!active()){resource.settle('destroyed');return}const target=resource.renderTarget,epoch=resource.renderEpoch;if(resource.settle('loaded')&&epoch===renderEpoch)root.invalidate(target)}).catch(()=>resource.settle(active()?'failed':'destroyed'))};image.onerror=()=>resource.settle(active()?'failed':'destroyed');try{image.src=src}catch{resource.settle('failed')}return resource}const runtime={source:resolveSource};
+export function createDocument(canvas=null,{uuid=cocreateUuid}={}){const ctx=canvas?.getContext('2d');let pending=null,destroyed=false;const images=new Map(),properties=new Set(),noClips=[];let renderEpoch=0,renderTarget,pendingTarget,pendingFull=false;if(ctx)for(let p=Object.getPrototypeOf(ctx);p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const k of Object.getOwnPropertyNames(p))if(Object.getOwnPropertyDescriptor(p,k)?.set)properties.add(k);function resolveSource(src,type='image'){
+ if(typeof src!=='string'||!src)return null;
+ if(src.startsWith('selector:')){
+  const selector=src.slice(9);
+  if(!selector.trim())return null;
+  try{return canvas?.ownerDocument?.querySelector(selector)||null}catch{return null}
+ }
+ let url=src;
+ if(type==='video'){
+  if(src.startsWith('url:'))url=src.slice(4);
+  else {try{return canvas?.ownerDocument?.querySelector(src)||null}catch{return null}}
+  if(!url.trim())return null;
+ }
+ if(!ctx||destroyed)return null;
+ const key=type+'\0'+url;
+ if(images.has(key)){
+  const cached=images.get(key);
+  if(cached.status==='pending'){cached.renderEpoch=renderEpoch;cached.renderTarget=renderTarget}
+  return cached;
+ }
+ const image=type==='video'?canvas.ownerDocument.createElement('video'):new Image();
+ let resolve;
+ const resource={kind:type,image,status:'pending',renderEpoch,renderTarget,ready:new Promise(r=>resolve=r),cleanup:null,settle(status){
+  if(resource.status!=='pending')return false;
+  resource.status=status;resource.renderTarget=undefined;resource.renderEpoch=0;
+  resource.cleanup?.();resource.cleanup=null;resolve(status);return true
+ }};
+ const active=()=>!destroyed&&images.get(key)===resource;
+ images.set(key,resource);
+ if(type==='video'){
+  const settle=(status)=>{
+   const target=resource.renderTarget,epoch=resource.renderEpoch;
+   if(resource.settle(status)&&epoch===renderEpoch)root.invalidate(target);
+  };
+  const loaded=()=>settle(active()?'loaded':'destroyed');
+  const failed=()=>settle(active()?'failed':'destroyed');
+  image.addEventListener('loadeddata',loaded);
+  image.addEventListener('error',failed);
+  image.addEventListener('abort',failed);
+  resource.cleanup=()=>{
+   image.removeEventListener('loadeddata',loaded);
+   image.removeEventListener('error',failed);
+   image.removeEventListener('abort',failed);
+  };
+  image.preload='auto';
+  try{image.src=url;image.load()}catch{resource.settle('failed')}
+ }else{
+  image.onload=()=>{
+   if(!active()){resource.settle('destroyed');return}
+   Promise.resolve().then(()=>typeof image.decode==='function'?image.decode():undefined).then(()=>{
+    if(!active()){resource.settle('destroyed');return}
+    const target=resource.renderTarget,epoch=resource.renderEpoch;
+    if(resource.settle('loaded')&&epoch===renderEpoch)root.invalidate(target)
+   }).catch(()=>resource.settle(active()?'failed':'destroyed'))
+  };
+  image.onerror=()=>resource.settle(active()?'failed':'destroyed');
+  try{image.src=url}catch{resource.settle('failed')}
+ }
+ return resource
+}const runtime={source:resolveSource};
 const root=Object.create(tree);owners.set(root,{root,list:[],ids:new Map()});async function waitForResources(){if(!ctx)return;while(!destroyed){if(pending!==null)root.redraw(pendingFull?undefined:pendingTarget);const resources=[...images.values()];if(!resources.length)return;await Promise.all(resources.map(resource=>resource.ready));if(pending===null&&[...images.values()].every(resource=>resource.status!=='pending'))return}}function surfaceRect(){const rect=canvas?.getBoundingClientRect();if(!rect)return null;const style=canvas.ownerDocument?.defaultView?.getComputedStyle(canvas),scaleX=canvas.offsetWidth?rect.width/canvas.offsetWidth:1,scaleY=canvas.offsetHeight?rect.height/canvas.offsetHeight:1,paddingLeft=parseFloat(style?.paddingLeft)||0,paddingRight=parseFloat(style?.paddingRight)||0,paddingTop=parseFloat(style?.paddingTop)||0,paddingBottom=parseFloat(style?.paddingBottom)||0;return {left:rect.left+(canvas.clientLeft+paddingLeft)*scaleX,top:rect.top+(canvas.clientTop+paddingTop)*scaleY,width:Math.max(0,canvas.clientWidth-paddingLeft-paddingRight)*scaleX,height:Math.max(0,canvas.clientHeight-paddingTop-paddingBottom)*scaleY}}Object.assign(root,{
  get ownerDocument(){return null},get parentNode(){return null},get parentElement(){return null},get surface(){return canvas}, nodeType:9, nodeName:"#document", getRootNode(){return this}, get isConnected(){return true}, getElementById(id){return find(this,n=>n.id===id,true)}, getObject(id){return owners.get(this).ids.get(id)||null},
  importNode(node,deep=false){return importCanvasNode(this,node,deep)},
@@ -141,4 +216,4 @@ const root=Object.create(tree);owners.set(root,{root,list:[],ids:new Map()});asy
  getValue(){return this.toJSON()},
  load(value){const input=copy(value);const list=input.children??input.objects;if(!Array.isArray(list))throw new TypeError('Expected children array');const next=list.map(n=>this.createElement(n.type,n));const seen=new Set();for(const n of next)for(const item of subtree(n)){if(seen.has(item._id))throw new Error('Duplicate internal ID');seen.add(item._id)}for(const n of [...owners.get(this).list])n.remove();for(const n of next)this.appendChild(n);return this}
 
-});Object.defineProperties(root,{children:{get:()=>Object.freeze([...owners.get(root).list])},ready:{get:waitForResources}});if(canvas){const handlers=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick']){const fn=e=>{const target=root.elementFromPoint(e.clientX,e.clientY)||root;const event=new CanvasEvent(type,{bubbles:true,cancelable:e.cancelable,clientX:e.clientX,clientY:e.clientY,pointerId:e.pointerId,button:e.button,buttons:e.buttons});if(!target.dispatchEvent(event))e.preventDefault()};canvas.addEventListener(type,fn);handlers.push([type,fn])}root.destroy=()=>{destroyed=true;if(pending!==null){cancelAnimationFrame(pending);pending=null}pendingTarget=undefined;pendingFull=false;renderTarget=undefined;renderEpoch++;for(const resource of images.values()){resource.settle('destroyed');resource.image.onload=null;resource.image.onerror=null}images.clear();for(const [type,fn] of handlers)canvas.removeEventListener(type,fn)}}return root}
+});Object.defineProperties(root,{children:{get:()=>Object.freeze([...owners.get(root).list])},ready:{get:waitForResources}});if(canvas){const handlers=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','click','dblclick']){const fn=e=>{const target=root.elementFromPoint(e.clientX,e.clientY)||root;const event=new CanvasEvent(type,{bubbles:true,cancelable:e.cancelable,clientX:e.clientX,clientY:e.clientY,pointerId:e.pointerId,button:e.button,buttons:e.buttons});if(!target.dispatchEvent(event))e.preventDefault()};canvas.addEventListener(type,fn);handlers.push([type,fn])}root.destroy=()=>{destroyed=true;if(pending!==null){cancelAnimationFrame(pending);pending=null}pendingTarget=undefined;pendingFull=false;renderTarget=undefined;renderEpoch++;for(const resource of images.values()){resource.settle('destroyed');resource.image.onload=null;resource.image.onerror=null;if(resource.kind==='video'){resource.image.removeAttribute('src');resource.image.load()}}images.clear();for(const [type,fn] of handlers)canvas.removeEventListener(type,fn)}}return root}

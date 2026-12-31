@@ -38,15 +38,15 @@ Selectors support one simple type, `*`, id, class, or attribute selector at a ti
 | `polygon` | `points: [[x,y], ...]` | Closed path, fill and optional stroke | Point-derived bounds; native fill/stroke hit testing |
 | `path` | `commands: [[method, ...args], ...]`, `fillRule` | Fill and/or stroke | Conservative command bounds and native path hit testing |
 | `text` | `text`, `font`, `maxWidth` | Fill and/or stroke text | Canvas text metrics for bounds; bounds-based hit testing |
-| `image` | `src`, `width`, `height`, `crop` | Native image drawing; no shape fill/stroke | Image rectangle bounds and hit testing |
-| `video` | `src` (DOM CSS selector), `width`, `height` | Native video frame drawing; no shape fill/stroke | Rectangle bounds and hit testing |
+| `image` | `src`, `width`, `height`, `crop` | Native image, video or Canvas source drawing; no shape fill/stroke | Intrinsic or explicit source rectangle bounds and hit testing |
+| `video` | `src` (DOM CSS selector or `url:`), `width`, `height`, `crop` | Native video, image or Canvas source drawing; no shape fill/stroke | Intrinsic or explicit source rectangle bounds and hit testing |
 | `group` | `children`, optional `clipPath` | No direct paint; applies transforms/clipping to descendants | Descendant geometry and clipping-aware hit testing |
 
 Every object inherits shared `CanvasObject` behavior for path painting, fill/stroke rules, and hit testing. Shared transform properties are `x`, `y`, `rotate` (degrees), `scaleX`, and `scaleY`. Shared state and paint properties are `hidden`, `pointerEvents`, `fill`, `stroke`, `fillRule`, `strokeWidth`, `opacity`, and `blend`; `clipPath` accepts serializable path commands. `lineDash` maps to `setLineDash`. Other native Canvas 2D context properties are applied when the running browser exposes their setters, including line caps/joins, shadows, compositing, filters, image smoothing, and text alignment/baseline/direction.
 
 Native paint objects are not JSON values, so use serializable descriptors: `{ "type":"linear-gradient", "x0":0, "y0":0, "x1":100, "y1":0, "stops":[[0,"red"],[1,"blue"]] }`; `radial-gradient` uses `x0`, `y0`, `r0`, `x1`, `y1`, `r1`; `conic-gradient` uses `x`, `y`, `angle`; and `pattern` uses `src`, optional `repetition`, and optional six-number `transform`. Gradient stops are `[offset, color]` pairs. Paths and clipping paths use serializable command arrays, with supported methods `moveTo`, `lineTo`, `quadraticCurveTo`, `bezierCurveTo`, `arc`, `arcTo`, `ellipse`, `rect`, `roundRect`, and `closePath`. Pattern sources use the same URL/data URL and browser loading/CORS rules as images.
 
-Custom types can provide `buildPath(context)`, `draw(context, runtime)`, `localBounds(context, runtime)`, and `containsPoint(x, y, context)` methods. Image objects remain cached until the canvas is destroyed, so call `destroy(canvas)` when removing an initialized canvas permanently.
+Custom types can provide `buildPath(context)`, `draw(context, runtime)`, `localBounds(context, runtime)`, and `containsPoint(x, y, context)` methods. Internally loaded image and video resources remain cached until the canvas is destroyed, so call `destroy(canvas)` when removing an initialized canvas permanently.
 
 The HTML canvas remains a native DOM canvas. CoCreate Events and Position can observe its native DOM events; Resize can change its CSS box, which hit testing maps back to the canvas pixel size. Elements and Editor continue to operate on HTML elements and attributes; graphical nodes are not DOM children, so use the Canvas document API and `getValue()`/`render()` to connect them to an editor or data binding. The canvas initializer only owns graphical-document setup. It does not import or initialize those modules, and its `CanvasEvent` is scoped to the graphical tree.
 
@@ -147,7 +147,7 @@ destinationDocument.appendChild(imported);
 const indexed = destinationDocument.getObject(imported.children[0]._id);
 ```
 
-Mutating a clone or imported node does not mutate its source composition. Rendering either composition discovers its image and pattern resources in the destination document, where those resources use that document's normal cache and readiness lifecycle.
+Mutating a clone or imported node does not mutate its source composition. Rendering either composition discovers its image, pattern and internally loaded video resources in the destination document, where those resources use that document's normal cache and readiness lifecycle.
 
 ### Targeted rendering
 
@@ -194,13 +194,17 @@ await canvas.canvasDocument.ready;
 const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 ```
 
-Failed resources settle without rejecting readiness. Discovered resources stay cached for the document lifetime. A removed or replaced pending resource can still delay readiness, and a stalled request can keep it pending. Hidden resources are discovered when rendering or another existing resource consumer reaches them; readiness cannot anticipate an unencountered detached target. Resource settlement preserves the applicable target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable version of this workflow.
+Failed resources settle without rejecting readiness. Discovered resources stay cached for the document lifetime. A removed or replaced pending resource can still delay readiness, and a stalled image, pattern or internally loaded video request can keep it pending. Hidden resources are discovered when rendering or another existing resource consumer reaches them; readiness cannot anticipate an unencountered detached target. Resource settlement preserves the applicable target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable version of this workflow.
 
 ## Video compositions
 
-The built-in `video` graphical type draws an existing native HTML video element. Its `src` is a CSS selector in the HTML document owning the Canvas surface, not a media URL. Supply positive finite width and height. Missing, invalid or unready sources draw nothing. Source selectors are resolved on each redraw, so replacing the matching element does not require replacing the graphical node. Both elements can live inside the same iframe; selectors do not cross document boundaries.
+The `image` and `video` graphical types share native source drawing for HTML images, HTML videos and Canvas elements. Use `src: 'selector:#preview'` for an explicit selector with either type; image and Canvas selectors work through `image`, and video selectors work through either type. Existing unprefixed video selectors such as `#movie` remain supported. Selectors resolve against the HTML document that owns the Canvas surface on every redraw, so targets may be inserted, removed or replaced. Selectors do not cross document boundaries.
 
-Canvas does not load media, control playback, observe frames or schedule video redraws. With standalone Canvas, call `canvas.redraw()` after native media readiness, seeking or other desired frame updates. With CoCreate Elements loaded, its existing Video and Events APIs can request redraws declaratively:
+Video URLs use the explicit `url:` prefix, for example `src: 'url:/media/video.mp4'`, `src: 'url:https://example.com/video.mp4'`, or a `url:` prefixed Blob or data URL. Ordinary unprefixed video strings remain selectors to preserve compatibility. URL resources create one native video element per document and source URL. Canvas waits for drawable frame data or a loading error through the existing document readiness promise. It does not call `play()`; the native video remains paused until the application starts playback.
+
+Intrinsic source dimensions provide default object bounds: image natural dimensions, video intrinsic dimensions and Canvas surface dimensions. Explicit `width` and `height` override those defaults. The existing `crop` source rectangle works for image and video objects; absent explicit destination dimensions, the crop width and height are used. This lets videos without explicit dimensions use their intrinsic frame size, extending the previous video behavior that required both dimensions.
+
+Canvas does not observe frames or schedule continuous video redraws. For externally supplied videos, call `canvas.redraw()` after native media readiness, seeking or other desired frame updates. With CoCreate Elements loaded, its existing Video and Events APIs can request redraws declaratively:
 
 ```html
 <video id="movie" src="/video.mp4" muted playsinline controls
@@ -238,7 +242,7 @@ async function capture(canvas, node) {
 }
 ```
 
-Wait for native `loadeddata` before the first capture and for `seeked` after changing a paused video's position. Canvas document readiness covers discovered image and pattern resources, not native video readiness. Explicit redraw captures the available native frame; encoding without redraw captures the existing surface, which may lag playback. Native seeking does not guarantee frame-accurate extraction.
+For externally supplied video elements, wait for native `loadeddata` before the first capture and for `seeked` after changing a paused video's position. Canvas document readiness includes discovered image, pattern and internally loaded video URL resources; selector-based external videos remain under application readiness control. Explicit redraw captures the available native frame; encoding without redraw captures the existing surface, which may lag playback. Native seeking does not guarantee frame-accurate extraction.
 
 Passing a graphical video node to capture excludes siblings but preserves the attached ancestor state and surface dimensions; it does not crop to the node bounds. For a full composition omit the node. Restore the full preview with `canvas.redraw()` after a targeted capture. For uninterrupted playback and sequential thumbnails, use a separate native video and temporary export Canvas, with the graphical selector pointing to that video. Reuse the export surface, seek sequentially, redraw and encode each position. For alternate dimensions, import the composition into a separate document and scale an outer group. Destroy temporary Canvas documents and release temporary media resources when finished.
 
