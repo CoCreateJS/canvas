@@ -3,7 +3,7 @@
 CoCreate Canvas provides a serializable graphical document rendered to a native Canvas 2D surface. The graphical objects are separate from the browser DOM and expose a small DOM-like tree API.
 
 ```html
-<canvas canvas='{"width":800,"height":600,"objects":[{"type":"rectangle","id":"box","width":200,"height":100,"fill":"red"}]}'></canvas>
+<canvas canvas='{"width":800,"height":600,"objects":{"box":{"type":"rectangle","id":"box","width":200,"height":100,"fill":"red"}}}'></canvas>
 <script src="CoCreate-canvas.min.js"></script>
 ```
 
@@ -12,7 +12,7 @@ Canvas elements with a `canvas` attribute initialize automatically. The package 
 ```js
 const canvas = document.querySelector('canvas');
 const document = canvas.canvasDocument;
-const box = document.querySelector('#box');
+const box = canvas.getObject('box');
 
 box.fill = 'blue';
 document.appendChild(box.cloneNode(true));
@@ -46,7 +46,48 @@ Every object inherits shared `CanvasObject` behavior for path painting, fill/str
 
 Native paint objects are not JSON values, so use serializable descriptors: `{ "type":"linear-gradient", "x0":0, "y0":0, "x1":100, "y1":0, "stops":[[0,"red"],[1,"blue"]] }`; `radial-gradient` uses `x0`, `y0`, `r0`, `x1`, `y1`, `r1`; `conic-gradient` uses `x`, `y`, `angle`; and `pattern` uses `src`, optional `repetition`, and optional six-number `transform`. Gradient stops are `[offset, color]` pairs. Paths and clipping paths use serializable command arrays, with supported methods `moveTo`, `lineTo`, `quadraticCurveTo`, `bezierCurveTo`, `arc`, `arcTo`, `ellipse`, `rect`, `roundRect`, and `closePath`. Pattern sources accept image URLs, data URLs, Blob URLs, explicit selectors, File and Blob values, and native graphical objects that the browser accepts in `CanvasRenderingContext2D.createPattern()`.
 
-Pattern URL strings keep image loading as the default. Use the existing `url:` prefix to explicitly load a video URL; File and Blob patterns select video loading when their MIME type begins with `video/`. Pattern sources do not infer media type from URL extensions. Direct video references and selectors resolve as video sources automatically. Patterns share the document's existing resource cache with compatible image and video nodes and patterns. Native references retain identity through property access, clone and import, while JSON omits a native `src` and preserves the remaining serializable pattern properties. The application requests redraws when externally controlled Canvas or video content changes; redraw recreates the native pattern so it samples current source content. Browser support for native source types follows `createPattern()` support, with no intermediate conversion.
+## Graphical sources
+
+Image nodes, video nodes, and pattern paints consume compatible graphical sources through the same Canvas resolver. `image` and `video` are consumer types; an HTML video, Canvas, ImageBitmap, File, or Blob can also be a pattern source when the browser accepts it in `createPattern()`.
+
+| Declared source | `image` node | `video` node | Pattern paint |
+| --- | --- | --- | --- |
+| Relative, absolute, data, base64 data, or Blob URL string | Loaded as an image URL | Prefix with `url:` to load as video | Unprefixed string uses image loading; `url:` selects video loading |
+| `selector:<CSS selector>` | Resolve the current matching DOM element | Resolve the current matching DOM element | Resolve the current matching DOM element |
+| Legacy unprefixed selector string | Treated as an image URL | Treated as a selector for compatibility | Treated as an image URL |
+| Native `HTMLImageElement`, `SVGImageElement`, `HTMLVideoElement`, `HTMLCanvasElement`, `OffscreenCanvas`, `ImageBitmap`, or `VideoFrame` | Pass the object directly | Pass the object directly | Pass directly when native `createPattern()` accepts it |
+| `File` or `Blob` object | Internal image resource | Internal video resource | MIME type beginning `video/` selects video; other MIME types select image |
+
+Image URL strings are passed through as URLs. A fragment such as `./icons.svg#play` remains part of the URL; it is not a DOM selector. Video URL strings require the explicit `url:` prefix, for example `url:/media/clip.webm` or `url:https://example.test/clip.mp4`. Unprefixed video strings remain CSS selectors for compatibility. The `selector:` prefix makes selector intent explicit for either node type. A missing or invalid explicit selector resolves to `null`; Canvas does not retry it as a network URL. Media type is not guessed from filename extensions. Use the node type, `url:` prefix, or File/Blob MIME type to select the intended loader.
+
+Native support depends on the browser's `drawImage()` and `createPattern()` implementations. Canvas passes supported native sources directly to those APIs and does not promise that every browser can draw every listed native type.
+
+### Declared and resolved sources
+
+```js
+const declared = object.src;
+const resolved = object.source;
+```
+
+`src` retains the declaration: the original URL or selector string, or the same native object reference supplied by the application. `source` is a synchronous, read-only accessor for the resolved native graphical source. For a URL, File, or Blob resource, reading `source` can start loading and returns its native `HTMLImageElement` or `HTMLVideoElement` while it is still pending. For a selector, it queries the Canvas surface's current owning document each time. Missing selectors, unsupported values, and failed or destroyed internal resources return `null`.
+
+Repeated compatible URL references share one internal resource per Canvas document. Repeated File or Blob references share the resource for that object and media type. Thus compatible video nodes and video patterns can expose the same native video element and playback state. Native references and selectors stay application-managed; Canvas does not create a wrapper around them.
+
+## Resource readiness
+
+`await canvas.canvasDocument.ready` waits for discovered internally managed graphical resources to settle and for pending redraw work to flush. Render the intended composition before awaiting readiness so its resources have been discovered:
+
+```js
+canvas.redraw();
+await canvas.canvasDocument.ready;
+const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+```
+
+The promise covers internal image loading and decoding, internal video first drawable frame data, File and Blob resources, and resources used by patterns. A resource failure settles readiness; it does not reject the promise. Reading a graphical node's `source` is another existing way to discover an internal resource.
+
+Readiness does not wait for playback to finish, future video frames, or externally supplied native sources to become drawable. Applications control external media readiness and request redraw after play, seek, or source updates. Canvas does not automatically start playback or schedule a continuous redraw loop.
+
+Discovered resources stay in a per-document cache through source replacement and node removal. A stalled internal request may therefore delay readiness even if the resource is no longer visible. Hidden nodes are skipped by rendering and do not trigger source discovery until they become visible or another existing consumer, such as `source` access or a geometry calculation, reaches their source. Readiness does not traverse the whole document to find unseen or detached resources. Document destruction settles pending internal resources and releases the resources and object URLs owned by that document.
 
 Custom types can provide `buildPath(context)`, `draw(context, runtime)`, `localBounds(context, runtime)`, and `containsPoint(x, y, context)` methods. Internally loaded image and video resources remain cached until the canvas is destroyed, so call `destroy(canvas)` when removing an initialized canvas permanently.
 
@@ -56,7 +97,7 @@ The package uses UUIDv7 from `@cocreate/utils` for object identity. Applications
 
 ## Reusable compositions and native exports
 
-A Canvas composition is an ordinary group and its graphical children. The declarative form uses the existing `canvas` JSON attribute. Image and pattern `src` values follow the browser's normal URL and CORS rules; the paths below are relative to `demo/reusable-compositions.html`.
+A Canvas composition is an ordinary group and its graphical children. The declarative form uses the existing `canvas` JSON attribute. Its `objects` map keys become Canvas internal IDs, so `canvas.getObject('composition')` retrieves the matching connected object; an object's optional `id` property remains available to Canvas selectors. The lower-level loader also accepts child arrays. Image and pattern `src` values follow the browser's normal URL and CORS rules; the paths below are relative to `demo/reusable-compositions.html`.
 
 ```html
 <canvas id="declarative" width="480" height="320" canvas='{
@@ -196,77 +237,199 @@ await canvas.canvasDocument.ready;
 const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 ```
 
-Failed resources settle without rejecting readiness. Discovered resources stay cached for the document lifetime. Accessing an image or video node's synchronous `source` can discover an internally managed resource, which then participates in document readiness. Direct native sources remain application-managed and do not delay readiness. A removed or replaced pending resource can still delay readiness, and a stalled image, pattern or internally loaded video request can keep it pending. Hidden resources are discovered when rendering or another existing resource consumer reaches them; readiness cannot anticipate an unencountered detached target. Resource settlement preserves the applicable target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable version of this workflow.
+Resource settlement preserves the applicable redraw target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable readiness and sequential export workflow.
 
-## Video compositions
+## Native video playback and frame redraw
 
-The `image` and `video` graphical types share native source drawing for HTML images, HTML videos and Canvas elements. Their `src` property also accepts the native objects directly, preserving the original object identity:
-
-```js
-const image = canvas.canvasDocument.createElement('image', { src: sourceCanvas });
-const video = canvas.canvasDocument.createElement('video', { src: videoElement });
-image.src = replacementImage;
-```
-
-Direct references support `HTMLImageElement`, `SVGImageElement`, `HTMLVideoElement`, `HTMLCanvasElement`, `OffscreenCanvas`, `ImageBitmap`, `VideoFrame`, `File` and `Blob` when the browser can draw or load them. Native source replacement works through property assignment and `setValue()`; `setAttribute()` keeps its DOM-style string conversion. `node.src` returns the declared native object; assigning a string restores the existing URL or selector behavior. Canvas does not copy, close, pause, retarget, or otherwise take ownership of supplied media. Detached nodes keep their source as their `src` property for as long as the node itself remains reachable.
-
-In-memory `cloneNode()` and `importNode()` preserve direct source references and renew Canvas node IDs. Native objects cannot be represented in JSON, so `toJSON()` omits a direct native `src` property. Reconstructed JSON keeps the other serializable properties but has no source; use a URL or selector string for portable serialized compositions.
-
-The read-only `source` property returns the resolved native graphical object, or `null` when no source is available. It is synchronous: reading it may start loading through the document's regular resource cache and returns the pending native `HTMLImageElement` or `HTMLVideoElement` without waiting. URL and selector declarations stay in `src`; `source` is not serialized. Selector sources resolve against the Canvas surface's owning document each time `source` is read.
-
-For File and Blob declarations, Canvas creates one object URL and native resource per source object, document and graphical media type. Repeated references reuse that resource. Replacing a source or removing its node does not evict a resource; it remains cached until the Canvas document is destroyed, when Canvas removes the internal media source and revokes the object URLs it created. Blob URL strings supplied by the application remain externally owned and are never revoked by Canvas. Each imported document creates and owns its own resource and object URL. Canvas does not infer a different graphical type from file contents: `image` sources use the image path and `video` sources use the native video path.
-
-For example, `videoNode.source` returns the native video element for a File or Blob source. Applications can use its standard `play()`, `pause()`, `currentTime`, `duration`, `loop`, `muted` and `playbackRate` properties directly. Canvas does not start playback or schedule continuous redraws; applications request redraw after native frame or seek events.
-
-Use `src: 'selector:#preview'` for an explicit selector with either type; image and Canvas selectors work through `image`, and video selectors work through either type. Existing unprefixed video selectors such as `#movie` remain supported. Selectors resolve against the HTML document that owns the Canvas surface on every redraw, so targets may be inserted, removed or replaced. Selectors do not cross document boundaries.
-
-Video URLs use the explicit `url:` prefix, for example `src: 'url:/media/video.mp4'`, `src: 'url:https://example.com/video.mp4'`, or a `url:` prefixed Blob or data URL. Ordinary unprefixed video strings remain selectors to preserve compatibility. URL resources create one native video element per document and source URL. Canvas waits for drawable frame data or a loading error through the existing document readiness promise. It does not call `play()`; the native video remains paused until the application starts playback.
-
-Intrinsic source dimensions provide default object bounds: image natural dimensions, video intrinsic dimensions and Canvas surface dimensions. Explicit `width` and `height` override those defaults. The existing `crop` source rectangle works for image and video objects; absent explicit destination dimensions, the crop width and height are used. This lets videos without explicit dimensions use their intrinsic frame size, extending the previous video behavior that required both dimensions.
-
-Canvas does not observe frames or schedule continuous video redraws. For externally supplied videos, call `canvas.redraw()` after native media readiness, seeking or other desired frame updates. With CoCreate Elements loaded, its existing Video and Events APIs can request redraws declaratively:
-
-```html
-<video id="movie" src="/video.mp4" muted playsinline controls
-    video-controls="preview"
-    video-on="loadstart,loadeddata,frame,seeked"
-    video.$redraw="$undefined"></video>
-
-<canvas id="preview" width="640" height="360" canvas='{
-    "width":640,"height":360,
-    "objects":[
-        {"type":"video","src":"#movie","width":640,"height":360},
-        {"type":"rectangle","x":600,"y":320,"width":20,"height":20,"fill":"red"}
-    ]
-}'></canvas>
-```
-
-Multiple graphical video objects can reference the same source or different native video elements. They inherit the usual transforms, clipping, opacity, layer ordering, serialization and rectangular hit testing. Native playback coordination does not guarantee synchronized frames.
-
-Migration: remove any application-level `register("video", ...)` call when adopting this built-in type. Duplicate registrations are rejected; existing compatible serialized video objects need no changes.
-
-### Frame and composition exports
-
-Use the same native export workflow as other graphical objects:
+An `image` or `video` node can use a native video directly or an internally loaded video URL. Video-node URL strings use `url:` explicitly; unprefixed video strings remain selectors:
 
 ```js
-async function capture(canvas, node) {
-    canvas.redraw(node);
-    await canvas.canvasDocument.ready;
-    return new Promise((resolve, reject) => {
-        canvas.toBlob(blob => {
-            if (blob) resolve(blob);
-            else reject(new Error('Canvas export failed'));
-        }, 'image/png');
+const scene = canvas.canvasDocument;
+const externalNode = scene.createElement('video', {
+    src: 'selector:#movie', width: 640, height: 360
+});
+const loadedNode = scene.createElement('video', {
+    src: 'url:/media/clip.webm', width: 640, height: 360
+});
+scene.appendChild(externalNode);
+scene.appendChild(loadedNode);
+```
+
+Canvas does not start playback. Once the internal video resource has become drawable, `loadedNode.source` is its native `HTMLVideoElement`; use its browser API directly. Nodes and patterns that share the same internal video resource can expose the same native video and therefore share its playback state.
+
+```js
+canvas.redraw(loadedNode);
+await canvas.canvasDocument.ready;
+const video = loadedNode.source;
+video.loop = true;
+video.muted = true;
+video.playbackRate = 1;
+await video.play();
+console.log(video.currentTime, video.duration);
+
+video.pause();
+video.currentTime = 0.5;
+await new Promise(resolve => video.addEventListener('seeked', resolve, { once: true }));
+canvas.redraw();
+```
+
+Canvas does not schedule continuous redraw. Where supported, applications can use the native `requestVideoFrameCallback()` API and cancel the outstanding callback during cleanup:
+
+```js
+const video = loadedNode.source;
+let callbackId = null;
+
+function drawNextFrame() {
+    if (video.paused || video.ended) return;
+    callbackId = video.requestVideoFrameCallback(() => {
+        callbackId = null;
+        canvas.redraw();
+        drawNextFrame();
     });
+}
+
+await video.play();
+if (typeof video.requestVideoFrameCallback === 'function') drawNextFrame();
+
+function stopVideoRendering() {
+    if (callbackId !== null) video.cancelVideoFrameCallback?.(callbackId);
+    callbackId = null;
+    video.pause();
 }
 ```
 
-For externally supplied video elements, wait for native `loadeddata` before the first capture and for `seeked` after changing a paused video's position. Canvas document readiness includes discovered image, pattern and internally loaded video URL resources; selector-based external videos remain under application readiness control. Explicit redraw captures the available native frame; encoding without redraw captures the existing surface, which may lag playback. Native seeking does not guarantee frame-accurate extraction.
+Use `canvas.redraw(videoNode)` to render only that node and its descendants. Targeted redraw clears the surface and excludes unrelated objects; use `canvas.redraw()` when the complete composition must remain visible.
 
-Passing a graphical video node to capture excludes siblings but preserves the attached ancestor state and surface dimensions; it does not crop to the node bounds. For a full composition omit the node. Restore the full preview with `canvas.redraw()` after a targeted capture. For uninterrupted playback and sequential thumbnails, use a separate native video and temporary export Canvas, with the graphical selector pointing to that video. Reuse the export surface, seek sequentially, redraw and encode each position. For alternate dimensions, import the composition into a separate document and scale an outer group. Destroy temporary Canvas documents and release temporary media resources when finished.
+### Optional CoCreate Elements integration
 
-Native image encoding follows browser format support and origin-clean restrictions. No encoded video export or audio mixing is provided.
+Canvas works without Elements. When Elements is present, its existing video frame event and control-target behavior can pass a native video reference to a DOM property. The application can then request a Canvas redraw through its existing event listener:
+
+```html
+<video id="movie" src="/media/clip.webm" muted playsinline controls
+    video-on="frame"
+    video-controls="frame-reference"
+    video.$frame="$this.frame"></video>
+<div id="frame-reference" hidden></div>
+<canvas id="preview" width="640" height="360"
+    canvas='{"objects":{"live":{"type":"video","src":"selector:#movie","width":640,"height":360}}}'></canvas>
+```
+
+```js
+const preview = document.querySelector('#preview');
+const reference = document.querySelector('#frame-reference');
+const redrawFrame = ({ video }) => {
+    if (reference.frame === video) preview.redraw();
+};
+
+CoCreate.on('frame', redrawFrame);
+// On application cleanup:
+CoCreate.off('frame', redrawFrame);
+```
+
+The declaration transfers the actual native element to `frame-reference.frame`; application code owns the redraw request and event-listener cleanup. `video-once="frame"` requests one frame event where the existing Elements video handler is loaded. Canvas itself adds no frame observer. The supported Elements example and the native callback example are also in [`demo/graphical-sources.html`](demo/graphical-sources.html).
+
+### File selection and native source assignment
+
+Canvas does not observe file inputs. An application can use the native `File` object directly and let Canvas manage the matching internal resource:
+
+```html
+<div id="image-reference" hidden></div>
+<input type="file" accept="image/*"
+    change-controls="image-reference"
+    change.$selected="$this.files[0]">
+```
+
+```js
+const imageNode = canvas.canvasDocument.getObject('uploaded-image');
+const reference = document.querySelector('#image-reference');
+
+async function useSelectedImage(file) {
+    imageNode.setValue(file, 'src'); // Direct assignment with imageNode.src = file also works.
+    canvas.redraw();
+    await canvas.canvasDocument.ready;
+    canvas.redraw();
+    return imageNode.source; // native HTMLImageElement after it settles
+}
+
+document.querySelector('input[type=file]').addEventListener('change', () => {
+    if (reference.selected) useSelectedImage(reference.selected);
+});
+```
+
+Use the same pattern with `accept="video/*"` and a `video` node. After `await canvas.canvasDocument.ready`, `videoNode.source` is the native video resource; the application controls `play()`, `pause()`, seeking, and redraw. Replacing a selected File and assigning it again replaces the node's declared source. Canvas does not need the application to create an object URL. A `Blob` can be assigned in the same way. Direct JavaScript property assignment and `setValue()` preserve the native reference; `setAttribute('src', file)` performs DOM-style string conversion instead. File and Blob pattern declarations choose video loading when their MIME type begins with `video/`.
+
+The Elements declaration transfers a runtime File reference to a DOM control target. Application code reads that property and calls the existing Canvas setter. The attempted CV03.8 expression that chained `$this` through `ownerDocument`, Canvas lookup, `setValue()`, and redraw did not produce the intended runtime result in that integration fixture. This is a limit of the demonstrated declarative path, not evidence of a general Evaluate defect. Use application code for the Canvas method call; no native-reference transport or new declarative operator is required.
+
+### Dynamic patterns
+
+Patterns are serializable paint descriptors with `src`, optional `repetition`, and optional six-number `transform`. The source can be a URL, explicit selector, supported native graphical object, File, or Blob. The same descriptor works in `fill` and `stroke`:
+
+```js
+const scene = canvas.canvasDocument;
+const sourceCanvas = document.querySelector('#pattern-source');
+const tile = scene.getObject('tile');
+
+tile.fill = {
+    type: 'pattern', src: sourceCanvas,
+    repetition: 'repeat', transform: [1, 0, 0, 1, 2, 2]
+};
+tile.stroke = {
+    type: 'pattern', src: sourceCanvas,
+    repetition: 'repeat-x', transform: [1, 0, 0, 1, 4, 0]
+};
+
+sourceCanvas.getContext('2d').fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+canvas.redraw(); // recreate patterns from the current source pixels
+```
+
+The declaration forms include image URL strings such as `./assets/reusable-pattern.svg`, native image references such as `imageNode.source`, native video references such as `videoNode.source`, native Canvas references such as `sourceCanvas`, current DOM targets such as `selector:#pattern-source`, and File or Blob objects. A File or Blob with a `video/` MIME type uses the video pattern path; other MIME types use the image path. Native pattern compatibility still follows the browser's `createPattern()` support.
+
+Native video patterns use the current available video frame when the application redraws. Canvas selector patterns resolve the current DOM target on a redraw. Canvas does not refresh a pattern automatically; request redraw after changing a native Canvas source or receiving a video frame. [`demo/graphical-sources.html`](demo/graphical-sources.html) samples the rendered pixel before and after changing a selector-backed Canvas pattern source.
+
+### Cloning, import, and JSON
+
+Shallow and deep `cloneNode()` preserve the existing detached-node behavior and renew Canvas object IDs. `importNode(node, deep)` copies a node into the destination document, preserves native source and nested pattern references in memory, renews IDs, and leaves the imported node detached until it is inserted. Ordinary serializable properties retain their existing copy isolation.
+
+Native objects cannot be represented in JSON. `toJSON()` and `canvas.getValue()` omit direct native `src` references and omit native pattern `src` while retaining the serializable pattern descriptor fields. Canvas-generated object URLs are not written into JSON as replacements. Portable URL and selector strings remain serializable. Restore an application-held runtime source after reconstructing JSON:
+
+```js
+const portable = JSON.parse(JSON.stringify(canvas.getValue()));
+canvas.render(portable);
+const restoredImage = canvas.canvasDocument.getObject('uploaded-image');
+restoredImage.setValue(selectedFile, 'src');
+```
+
+### Resource ownership and cleanup
+
+Canvas owns resources it creates for URL, File, and Blob declarations, including its internally generated object URLs. Resources are cached by Canvas document and source/media type. Replacing a source or removing its node does not immediately evict a previously discovered resource. Call `CoCreate.canvas.destroy(canvas)` when permanently removing an initialized surface; this releases the document's internal resources and generated object URLs and removes Canvas-installed DOM listeners.
+
+Direct native graphical objects and Blob URL strings supplied by the application remain application-owned. Canvas does not pause an externally supplied video, replace its source, close an external `ImageBitmap` or `VideoFrame`, or revoke an external Blob URL string. Applications should release those objects according to their own ownership rules.
+
+### Native PNG and media stream APIs
+
+For export, render the intended target, wait for internal resources, then use the native Canvas encoding method without an unrelated redraw in between:
+
+```js
+canvas.redraw(object); // omit `object` for the full composition
+await canvas.canvasDocument.ready;
+const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+```
+
+Sequential exports can reuse one surface: redraw one target, await readiness, encode it, then start the next target. Native image encoding follows browser format support and origin-clean rules. Canvas does not provide video encoding or audio mixing.
+
+The rendered native surface can also use the browser's `captureStream()` API:
+
+```js
+const stream = canvas.captureStream(30);
+previewVideo.srcObject = stream;
+await previewVideo.play();
+// When finished:
+stream.getTracks().forEach(track => track.stop());
+previewVideo.pause();
+previewVideo.srcObject = null;
+```
+
+Canvas provides composition and surface rendering. The browser remains responsible for media streams, playback, encoding, recording, and audio. The complete file, video-frame, pattern, export, and stream example is [`demo/graphical-sources.html`](demo/graphical-sources.html).
 
 ## Development
 

@@ -139,9 +139,12 @@ const exports = [
     { name: 'Detached nested layers', node: detached, width: 240, height: 180 },
     { name: 'Individual object', node: marker, width: 480, height: 320 }
 ];
+const exportUrls = new Set();
 
 document.querySelector('#export').onclick = async () => {
     const output = document.querySelector('#outputs');
+    for (const url of exportUrls) URL.revokeObjectURL(url);
+    exportUrls.clear();
     output.replaceChildren();
     for (const item of exports) {
         programmaticCanvas.width = item.width;
@@ -155,6 +158,7 @@ document.querySelector('#export').onclick = async () => {
         image.width = item.width;
         image.height = item.height;
         image.src = URL.createObjectURL(blob);
+        exportUrls.add(image.src);
         const figure = document.createElement('figure');
         const caption = document.createElement('figcaption');
         caption.textContent = `${item.name} — ${item.width} × ${item.height}`;
@@ -163,6 +167,12 @@ document.querySelector('#export').onclick = async () => {
     }
     document.querySelector('#exportStatus').textContent = 'All PNG exports completed sequentially on the same surface.';
 };
+
+window.addEventListener('pagehide', () => {
+    for (const url of exportUrls) URL.revokeObjectURL(url);
+    CoCreate.canvas.destroy(declarativeCanvas);
+    CoCreate.canvas.destroy(programmaticCanvas);
+}, { once: true });
 </script>
 </body>
 </html>

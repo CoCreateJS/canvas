@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canvas graphical sources</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:2rem;color:#20242a}main{max-width:900px;margin:auto}canvas{max-width:100%;height:auto;border:1px solid #aab2bd}section{margin:1.5rem 0}label{display:inline-flex;gap:.5rem;margin:.5rem 1rem .5rem 0}button{margin:.5rem .5rem .5rem 0;padding:.5rem .8rem}#pattern-source{position:absolute;left:-10000px}#stream-preview{display:block;width:min(480px,100%);margin-top:1rem;background:#20242a}
+</style>
+</head>
+<body>
+<main>
+<h1>Canvas graphical sources</h1>
+<p>This example combines a serializable image, a native Canvas pattern, and application-selected image and video Files. Canvas resolves and caches File resources; this page owns playback, frame scheduling, export, and cleanup.</p>
+
+<section aria-label="Selected graphical sources">
+<label>Image File <input id="image-file" type="file" accept="image/*"></label>
+<label>Video File <input id="video-file" type="file" accept="video/*"></label>
+<button id="play" type="button">Play selected video</button>
+<button id="pause" type="button">Pause</button>
+<button id="seek" type="button">Seek to 0.25 seconds</button>
+<button id="change-pattern" type="button">Change Canvas pattern source</button>
+<button id="export" type="button">Export PNG</button>
+<button id="capture" type="button">Start surface capture</button>
+<button id="stop-capture" type="button">Stop surface capture</button>
+<p id="status" role="status">Choose local media files or change the native Canvas pattern.</p>
+</section>
+
+<canvas id="pattern-source" width="12" height="12" aria-hidden="true"></canvas>
+<canvas id="composition" width="720" height="420" canvas='{
+  "width":720,"height":420,
+  "objects":{
+    "background":{"type":"rectangle","width":720,"height":420,"fill":"#f6f7fb"},
+    "title":{"type":"text","x":24,"y":38,"text":"One composition, native sources","font":"20px sans-serif","fill":"#20242a"},
+    "artwork":{"type":"group","x":24,"y":58,"rotate":-1,"clipPath":{"commands":[["rect",0,0,672,330]]},"objects":{
+      "picture":{"type":"image","src":"./assets/reusable-image.svg","x":16,"y":20,"width":128,"height":128},
+      "selected-image":{"type":"image","src":"","x":164,"y":20,"width":128,"height":128,"hidden":true},
+      "fill-pattern":{"type":"rectangle","x":316,"y":20,"width":156,"height":128,"fill":{"type":"pattern","src":"selector:#pattern-source","repetition":"repeat","transform":[1,0,0,1,2,2]}},
+      "stroke-pattern":{"type":"rectangle","x":500,"y":20,"width":156,"height":128,"fill":"#ffffff","stroke":{"type":"pattern","src":"selector:#pattern-source","repetition":"repeat","transform":[1,0,0,1,4,0]},"strokeWidth":12},
+      "selected-video":{"type":"video","src":"","x":164,"y":174,"width":300,"height":140,"hidden":true},
+      "caption":{"type":"text","x":16,"y":300,"text":"URL image     selected image     live fill and stroke patterns     selected video","font":"14px sans-serif","fill":"#20242a"}
+    }}
+  }
+}'></canvas>
+<img id="png-preview" alt="Latest PNG export" hidden>
+<video id="stream-preview" muted playsinline controls hidden></video>
+
+<h2>Application-managed cleanup</h2>
+<p>The page cancels its native video-frame callback, stops captured stream tracks, revokes its own PNG preview URL, and destroys the Canvas document when the page closes.</p>
+</main>
+<script src="../dist/CoCreate-canvas.min.js"></script>
+<script>
+const canvas = CoCreate.canvas.initElement(document.querySelector('#composition'));
+const scene = canvas.canvasDocument;
+const imageNode = scene.getObject('selected-image');
+const videoNode = scene.getObject('selected-video');
+const status = document.querySelector('#status');
+const preview = document.querySelector('#stream-preview');
+const pngPreview = document.querySelector('#png-preview');
+let patternColor = '#2f6fca';
+let activeVideo = null;
+let frameCallback = null;
+let capturedStream = null;
+let pngUrl = null;
+
+function paintPattern(color) {
+    const source = document.querySelector('#pattern-source');
+    const context = source.getContext('2d');
+    context.fillStyle = color;
+    context.fillRect(0, 0, source.width, source.height);
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, 6, 6);
+    context.fillRect(6, 6, 6, 6);
+}
+
+function stopFrameCallbacks() {
+    if (activeVideo && frameCallback !== null && typeof activeVideo.cancelVideoFrameCallback === 'function')
+        activeVideo.cancelVideoFrameCallback(frameCallback);
+    frameCallback = null;
+}
+
+function scheduleVideoRedraw(source) {
+    if (activeVideo !== source || source.paused || source.ended ||
+        typeof source.requestVideoFrameCallback !== 'function') return;
+    frameCallback = source.requestVideoFrameCallback(() => {
+        frameCallback = null;
+        if (activeVideo !== source) return;
+        canvas.redraw();
+        scheduleVideoRedraw(source);
+    });
+}
+
+paintPattern(patternColor);
+canvas.redraw();
+
+document.querySelector('#image-file').addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    imageNode.setValue(file, 'src');
+    imageNode.hidden = false;
+    canvas.redraw();
+    await scene.ready;
+    canvas.redraw();
+    status.textContent = `${file.name}: ${imageNode.source?.tagName || 'source unavailable'} ready`;
+});
+
+document.querySelector('#video-file').addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    stopFrameCallbacks();
+    if (activeVideo) activeVideo.pause();
+    activeVideo = null;
+    videoNode.setValue(file, 'src');
+    videoNode.hidden = false;
+    canvas.redraw();
+    await scene.ready;
+    activeVideo = videoNode.source;
+    if (activeVideo) {
+        activeVideo.muted = true;
+        activeVideo.loop = true;
+    }
+    canvas.redraw();
+    status.textContent = `${file.name}: native ${activeVideo?.tagName || 'video unavailable'}, ` +
+        `duration ${Number.isFinite(activeVideo?.duration) ? activeVideo.duration.toFixed(2) : 'unknown'} s`;
+});
+
+document.querySelector('#play').addEventListener('click', async () => {
+    if (!activeVideo) return status.textContent = 'Choose a video File first.';
+    try {
+        await activeVideo.play();
+        scheduleVideoRedraw(activeVideo);
+        status.textContent = `Playing native video; requestVideoFrameCallback: ${typeof activeVideo.requestVideoFrameCallback}`;
+    } catch (error) {
+        status.textContent = `Playback could not start: ${error.message}`;
+    }
+});
+
+document.querySelector('#pause').addEventListener('click', () => {
+    stopFrameCallbacks();
+    activeVideo?.pause();
+    canvas.redraw();
+    status.textContent = activeVideo ? `Paused at ${activeVideo.currentTime.toFixed(2)} s` : 'Choose a video File first.';
+});
+
+document.querySelector('#seek').addEventListener('click', async () => {
+    if (!activeVideo) return status.textContent = 'Choose a video File first.';
+    const seeked = new Promise(resolve => activeVideo.addEventListener('seeked', resolve, { once: true }));
+    activeVideo.currentTime = Math.min(0.25, activeVideo.duration || 0);
+    await seeked;
+    canvas.redraw();
+    status.textContent = `Seeked to ${activeVideo.currentTime.toFixed(2)} s of ${activeVideo.duration.toFixed(2)} s`;
+});
+
+document.querySelector('#change-pattern').addEventListener('click', () => {
+    const context = canvas.getContext('2d');
+    const before = [...context.getImageData(360, 90, 1, 1).data];
+    patternColor = patternColor === '#2f6fca' ? '#e06335' : '#2f6fca';
+    paintPattern(patternColor);
+    canvas.redraw();
+    const after = [...context.getImageData(360, 90, 1, 1).data];
+    status.textContent = `Canvas pattern source changed; sampled pixel ${before.slice(0, 3)} → ${after.slice(0, 3)}`;
+});
+
+document.querySelector('#export').addEventListener('click', async () => {
+    canvas.redraw();
+    await scene.ready;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return status.textContent = 'PNG export failed.';
+    if (pngUrl) URL.revokeObjectURL(pngUrl);
+    pngUrl = URL.createObjectURL(blob);
+    pngPreview.src = pngUrl;
+    pngPreview.hidden = false;
+    status.textContent = `Exported ${blob.size} PNG bytes.`;
+});
+
+document.querySelector('#capture').addEventListener('click', async () => {
+    if (typeof canvas.captureStream !== 'function') return status.textContent = 'captureStream() is unavailable.';
+    capturedStream?.getTracks().forEach(track => track.stop());
+    capturedStream = canvas.captureStream(30);
+    preview.srcObject = capturedStream;
+    preview.hidden = false;
+    try {
+        await preview.play();
+        status.textContent = 'Native captureStream() preview is active.';
+    } catch (error) {
+        status.textContent = `Stream created; preview playback needs user interaction: ${error.message}`;
+    }
+});
+
+document.querySelector('#stop-capture').addEventListener('click', () => {
+    capturedStream?.getTracks().forEach(track => track.stop());
+    capturedStream = null;
+    preview.pause();
+    preview.srcObject = null;
+    preview.hidden = true;
+    status.textContent = 'Native captured stream stopped.';
+});
+
+window.addEventListener('pagehide', () => {
+    stopFrameCallbacks();
+    activeVideo?.pause();
+    capturedStream?.getTracks().forEach(track => track.stop());
+    if (pngUrl) URL.revokeObjectURL(pngUrl);
+    CoCreate.canvas.destroy(canvas);
+}, { once: true });
+</script>
+</body>
+</html>
