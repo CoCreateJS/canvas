@@ -2,6 +2,12 @@ import { uuid as cocreateUuid } from '@cocreate/utils';
 
 const owners = new WeakMap(), types = new Map();
 const copy = x => x===undefined?undefined:JSON.parse(JSON.stringify(x));
+function nativeSourceType(source){
+ if(!source||typeof source!=='object')return null;
+ let tag;try{tag=Object.prototype.toString.call(source)}catch{return null}
+ if(tag==='[object HTMLImageElement]'||tag==='[object SVGImageElement]'||tag==='[object HTMLVideoElement]'||tag==='[object HTMLCanvasElement]'||tag==='[object OffscreenCanvas]'||tag==='[object ImageBitmap]'||tag==='[object VideoFrame]')return tag.slice(8,-1);
+ return null;
+}
 const blocked = new Set(['__proto__','constructor','prototype','children','type','_id','parentElement','parentNode','ownerDocument','isConnected','nodeName','nodeType','tagName']);
 const selectorCache = new Map();
 function compile(selector) {
@@ -27,7 +33,7 @@ function notify(target, record, values) {
   for(let n=target;n;n=n.parentNode) for(const [observer,options] of subscriptions.get(n)||[]) {
     if(delivered.has(observer)||n!==target&&!options.subtree||!options[record.type]) continue;
     if(record.type==='attributes'&&options.attributeFilter&&!options.attributeFilter.includes(record.attributeName)) continue;
-    delivered.add(observer); observer.enqueue({...record,target,...(values?{oldValue:copy(values[0]),newValue:copy(values[1])}:{})});
+    delivered.add(observer); observer.enqueue({...record,target,...(values?{oldValue:nativeSourceType(values[0])?values[0]:copy(values[0]),newValue:nativeSourceType(values[1])?values[1]:copy(values[1])}:{})});
   }
 }
 export class CanvasMutationObserver {
@@ -46,7 +52,8 @@ export class CanvasEvent {
  stopPropagation(){this._stop=true} stopImmediatePropagation(){this._stop=this._immediate=true} preventDefault(){if(this.cancelable)this.defaultPrevented=true}
 }
 function subtree(n){const out=[n];for(let i=0;i<out.length;i++)for(const c of owners.get(out[i]).list)out.push(c);return out}
-function importCanvasNode(document,node,deep){if(!owners.has(node)||!node.type)throw new TypeError('Expected Canvas node');const data=node.toJSON();function renew(item){delete item._id;for(const child of item.children||[])renew(child)}renew(data);if(!deep)data.children=[];return document.createElement(data.type,data)}
+function importCanvasNode(document,node,deep){if(!owners.has(node)||!node.type)throw new TypeError('Expected Canvas node');function cloneData(item,includeChildren){const data={};for(const key of Object.keys(item)){if(key==='children')continue;data[key]=copy(item[key])}const nativeSrc=owners.get(item).nativeSrc;if(nativeSrc)data.src=nativeSrc;if(includeChildren)data.children=owners.get(item).list.map(child=>cloneData(child,true));else data.children=[];delete data._id;return data}return document.createElement(node.type,cloneData(node,deep))}
+function copyElementInput(data){const result={};for(const key of Object.keys(data||{})){if(key==='children'||key==='objects')continue;const value=data[key];result[key]=key==='src'&&nativeSourceType(value)?value:copy(value)}const children=data?.children??data?.objects;if(Array.isArray(children))result.children=children.map(child=>copyElementInput(child));return result}
 function pathKeys(path){const keys=String(path).split('.');if(keys.some(k=>!k||['__proto__','constructor','prototype'].includes(k)))throw new Error('Invalid path');return keys}
 const tree = {
  get childNodes(){return this.children}, get firstChild(){return this.firstElementChild}, get lastChild(){return this.lastElementChild},
@@ -66,7 +73,7 @@ export const CanvasObject = Object.create(tree,Object.getOwnPropertyDescriptors(
  draw(c){if(!this.buildPath)return;c.beginPath();this.buildPath(c);paint(c,this)},
  containsPoint(x,y,c){if(c&&this.buildPath){c.save();try{c.beginPath();this.buildPath(c);if(hasFill(this)&&c.isPointInPath(x,y,this.fillRule||'nonzero'))return true;if(hasStroke(this)){c.lineWidth=num(this.strokeWidth,1);c.lineCap=this.lineCap||'butt';c.lineJoin=this.lineJoin||'miter';c.miterLimit=num(this.miterLimit,10);c.lineDashOffset=num(this.lineDashOffset);if(this.lineDash)c.setLineDash(this.lineDash);return c.isPointInStroke(x,y)}return false}finally{c.restore()}}const b=this.localBounds?.(c);return !!b&&x>=Math.min(b[0],b[2])&&x<=Math.max(b[0],b[2])&&y>=Math.min(b[1],b[3])&&y<=Math.max(b[1],b[3])},
  get nextSibling(){return this.nextElementSibling},get previousSibling(){return this.previousElementSibling},
- getValue(path){let value=this.toJSON();if(path!==undefined)for(const key of pathKeys(path))value=value?.[key];return copy(value)},
+ getValue(path){let value=this.toJSON();if(path!==undefined){const keys=pathKeys(path);if(keys.length===1&&keys[0]==='src'&&owners.get(this).nativeSrc)return this.src;for(const key of keys)value=value?.[key]}return copy(value)},
  setValue(value,path){if(path===undefined)throw new TypeError('Property path required');const keys=pathKeys(path);let target=this;for(let i=0;i<keys.length-1;i++){if(!Object.hasOwn(target,keys[i])||!target[keys[i]]||typeof target[keys[i]]!=='object')throw new Error('Unknown path');target=target[keys[i]]}target[keys.at(-1)]=value},
  get ownerDocument(){return owners.get(this).root},get parentNode(){return owners.get(this).parent||null},get nodeType(){return 1},get nodeName(){return this.type},get tagName(){return this.type},
  get children(){return Object.freeze([...owners.get(this).list])},get parentElement(){const p=this.parentNode;return p?.nodeType===1?p:null},
@@ -75,7 +82,7 @@ export const CanvasObject = Object.create(tree,Object.getOwnPropertyDescriptors(
  remove(){const s=owners.get(this);if(s.parent){const a=owners.get(s.parent).list;const parent=s.parent,previousSibling=this.previousElementSibling,nextSibling=this.nextElementSibling;if(this.isConnected)for(const item of subtree(this))owners.get(s.root).ids.delete(item._id);a.splice(a.indexOf(this),1);s.parent=null;notify(parent,{type:"childList",addedNodes:[],removedNodes:[this],previousSibling,nextSibling});s.root.invalidate()}},
  cloneNode(deep=false){return owners.get(this).root.importNode(this,deep)},
  matches(s){return matches(this,s)},closest(s){for(let n=this;n&&n.type;n=n.parentElement)if(n.matches(s))return n;return null},
- hasAttribute(k){return Object.hasOwn(this,k)},getAttribute(k){return this.hasAttribute(k)?String(this[k]):null},setAttribute(k,v){if(blocked.has(k)||k in CanvasObject)throw new Error('Reserved property');this[k]=String(v)},removeAttribute(k){if(blocked.has(k)||k in CanvasObject)throw new Error('Reserved property');delete this[k]},
+ hasAttribute(k){return k==='src'&&!!owners.get(this).nativeSrc||Object.hasOwn(this,k)},getAttribute(k){return this.hasAttribute(k)?String(this[k]):null},setAttribute(k,v){if(blocked.has(k)||k in CanvasObject)throw new Error('Reserved property');this[k]=String(v)},removeAttribute(k){if(blocked.has(k)||k in CanvasObject)throw new Error('Reserved property');delete this[k]},
  toJSON(){return {...Object.fromEntries(Object.keys(this).map(k=>[k,copy(this[k])])),children:owners.get(this).list.map(n=>n.toJSON())}},
  getBoundingClientRect(){return owners.get(this).root.bounds(this)}
 }));
@@ -83,18 +90,23 @@ export function register(type,definition){if(typeof type!=="string"||!type||type
 const num=(v,d=0)=>Number(v??d);
 function graphicalSource(value){return value&&value.image?value.image:value}
 function graphicalDimensions(source){
- if(source?.tagName==='IMG')return [Number(source.naturalWidth)||0,Number(source.naturalHeight)||0];
- if(source?.tagName==='VIDEO')return [Number(source.videoWidth)||0,Number(source.videoHeight)||0];
- if(source?.tagName==='CANVAS')return [Number(source.width)||0,Number(source.height)||0];
+ const type=nativeSourceType(source);
+ try{
+  if(type==='HTMLImageElement')return [Number(source.naturalWidth)||0,Number(source.naturalHeight)||0];
+  if(type==='SVGImageElement')return [Number(source.width?.baseVal?.value)||0,Number(source.height?.baseVal?.value)||0];
+  if(type==='HTMLVideoElement')return [Number(source.videoWidth)||0,Number(source.videoHeight)||0];
+  if(type==='HTMLCanvasElement'||type==='OffscreenCanvas'||type==='ImageBitmap')return [Number(source.width)||0,Number(source.height)||0];
+  if(type==='VideoFrame')return [Number(source.displayWidth)||0,Number(source.displayHeight)||0];
+ }catch{}
  return [0,0];
 }
 function isDrawable(value){
  const source=graphicalSource(value);
  if(value?.image&&value.status!=='loaded')return false;
- if(source?.tagName==='IMG')return !!source.complete&&source.naturalWidth>0;
- if(source?.tagName==='VIDEO')return source.readyState>=2&&source.videoWidth>0&&source.videoHeight>0;
- if(source?.tagName==='CANVAS')return source.width>0&&source.height>0;
- return false;
+ const type=nativeSourceType(source),[width,height]=graphicalDimensions(source);
+ if(type==='HTMLImageElement')return !!source.complete&&width>0&&height>0;
+ if(type==='HTMLVideoElement')return source.readyState>=2&&width>0&&height>0;
+ return !!type&&width>0&&height>0;
 }
 function drawGraphicalSource(context,node,runtime,type){
  const value=runtime.source(node.src,type),source=graphicalSource(value);
@@ -144,6 +156,7 @@ function matrix(n){const r=num(n.rotate)*Math.PI/180,c=Math.cos(r),s=Math.sin(r)
 function world(n){let m=[1,0,0,1,0,0];const chain=[];for(let p=n;p?.type;p=p.parentNode)chain.unshift(p);for(const p of chain)m=mul(m,matrix(p));return m}
 function inversePoint(m,x,y){const det=m[0]*m[3]-m[1]*m[2];if(!det)return null;x-=m[4];y-=m[5];return [(m[3]*x-m[2]*y)/det,(-m[1]*x+m[0]*y)/det]}
 export function createDocument(canvas=null,{uuid=cocreateUuid}={}){const ctx=canvas?.getContext('2d');let pending=null,destroyed=false;const images=new Map(),properties=new Set(),noClips=[];let renderEpoch=0,renderTarget,pendingTarget,pendingFull=false;if(ctx)for(let p=Object.getPrototypeOf(ctx);p&&p!==Object.prototype;p=Object.getPrototypeOf(p))for(const k of Object.getOwnPropertyNames(p))if(Object.getOwnPropertyDescriptor(p,k)?.set)properties.add(k);function resolveSource(src,type='image'){
+ if(nativeSourceType(src))return src;
  if(typeof src!=='string'||!src)return null;
  if(src.startsWith('selector:')){
   const selector=src.slice(9);
@@ -206,7 +219,22 @@ export function createDocument(canvas=null,{uuid=cocreateUuid}={}){const ctx=can
 const root=Object.create(tree);owners.set(root,{root,list:[],ids:new Map()});async function waitForResources(){if(!ctx)return;while(!destroyed){if(pending!==null)root.redraw(pendingFull?undefined:pendingTarget);const resources=[...images.values()];if(!resources.length)return;await Promise.all(resources.map(resource=>resource.ready));if(pending===null&&[...images.values()].every(resource=>resource.status!=='pending'))return}}function surfaceRect(){const rect=canvas?.getBoundingClientRect();if(!rect)return null;const style=canvas.ownerDocument?.defaultView?.getComputedStyle(canvas),scaleX=canvas.offsetWidth?rect.width/canvas.offsetWidth:1,scaleY=canvas.offsetHeight?rect.height/canvas.offsetHeight:1,paddingLeft=parseFloat(style?.paddingLeft)||0,paddingRight=parseFloat(style?.paddingRight)||0,paddingTop=parseFloat(style?.paddingTop)||0,paddingBottom=parseFloat(style?.paddingBottom)||0;return {left:rect.left+(canvas.clientLeft+paddingLeft)*scaleX,top:rect.top+(canvas.clientTop+paddingTop)*scaleY,width:Math.max(0,canvas.clientWidth-paddingLeft-paddingRight)*scaleX,height:Math.max(0,canvas.clientHeight-paddingTop-paddingBottom)*scaleY}}Object.assign(root,{
  get ownerDocument(){return null},get parentNode(){return null},get parentElement(){return null},get surface(){return canvas}, nodeType:9, nodeName:"#document", getRootNode(){return this}, get isConnected(){return true}, getElementById(id){return find(this,n=>n.id===id,true)}, getObject(id){return owners.get(this).ids.get(id)||null},
  importNode(node,deep=false){return importCanvasNode(this,node,deep)},
- createElement(type,data={}){if(!types.has(type))throw new Error('Unknown type '+type);const {children,objects,type:storedType,...props}=copy(data);for(const k of Object.keys(props))if(k!=='_id'&&(blocked.has(k)||k in types.get(type)))throw new Error('Reserved property '+k);if(props._id!==undefined&&(typeof props._id!=="string"||!props._id))throw new TypeError("Invalid internal ID");const raw=Object.assign(Object.create(types.get(type)),props,{type,_id:props._id||uuid()});const cache=new WeakMap();function current(path,target){let v=raw;for(const k of path)v=v?.[k];return v===target}function nested(v,path){if(!v||typeof v!=="object")return v;if(cache.has(v))return cache.get(v);const p=new Proxy(v,{get(t,k){return nested(Reflect.get(t,k),[...path,k])},set(t,k,v){if(blocked.has(k))throw Error('Reserved property');const before=t[k],after=copy(v),ok=Reflect.set(t,k,after);if(ok&&current(path,t)&&!Object.is(before,after)){changed(node,[...path,k],before,after);if(node.isConnected)root.invalidate()}return ok},defineProperty(){throw new TypeError("Use property assignment")},setPrototypeOf(){throw new TypeError("Protected prototype")},preventExtensions(){throw new TypeError("Protected value")},deleteProperty(t,k){if(blocked.has(k))throw Error("Reserved property");const before=t[k],exists=Object.hasOwn(t,k),ok=Reflect.deleteProperty(t,k);if(ok&&exists&&current(path,t)){changed(node,[...path,k],before,undefined);if(node.isConnected)root.invalidate()}return ok}});cache.set(v,p);return p}const node=new Proxy(raw,{get(t,k,r){const v=Reflect.get(t,k,r);return Object.hasOwn(t,k)?nested(v,[k]):v},set(t,k,v){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=t[k],after=copy(v),ok=Reflect.set(t,k,after);if(ok&&!Object.is(before,after)){if(k==='stroke'||k==='strokeStyle')owners.get(node).hasStroke=hasStroke(raw);if(k==='clipPath')owners.get(node).clipPath=after;changed(node,[k],before,after);if(node.isConnected)root.invalidate()}return ok},defineProperty(){throw new TypeError("Use property assignment")},setPrototypeOf(){throw new TypeError("Protected prototype")},preventExtensions(){throw new TypeError("Protected node")},deleteProperty(t,k){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=t[k],exists=Object.hasOwn(t,k),ok=Reflect.deleteProperty(t,k);if(ok&&exists){if(k==='stroke'||k==='strokeStyle')owners.get(node).hasStroke=hasStroke(raw);if(k==='clipPath')owners.get(node).clipPath=undefined;changed(node,[k],before,undefined);if(node.isConnected)root.invalidate()}return ok}});owners.set(node,{root,list:[],parent:null,boundsHit:!!types.get(type).boundsHitTest,hasStroke:hasStroke(raw),clipPath:raw.clipPath});for(const c of children||objects||[])node.appendChild(root.createElement(c.type,c));return node},
+ createElement(type,data={}){
+  if(!types.has(type))throw new Error('Unknown type '+type);
+  const input=copyElementInput(data),{children,type:storedType,...props}=input;
+  for(const k of Object.keys(props))if(k!=='_id'&&(blocked.has(k)||k in types.get(type)))throw new Error('Reserved property '+k);
+  if(props._id!==undefined&&(typeof props._id!=="string"||!props._id))throw new TypeError("Invalid internal ID");
+  const nativeSrc=nativeSourceType(props.src)?props.src:undefined;
+  if(nativeSrc)delete props.src;
+  const raw=Object.assign(Object.create(types.get(type)),props,{type,_id:props._id||uuid()}),cache=new WeakMap();
+  function current(path,target){let v=raw;for(const k of path)v=v?.[k];return v===target}
+  function nested(v,path){if(!v||typeof v!=="object")return v;if(cache.has(v))return cache.get(v);const p=new Proxy(v,{get(t,k){return nested(Reflect.get(t,k),[...path,k])},set(t,k,v){if(blocked.has(k))throw Error('Reserved property');const before=t[k],after=copy(v),ok=Reflect.set(t,k,after);if(ok&&current(path,t)&&!Object.is(before,after)){changed(node,[...path,k],before,after);if(node.isConnected)root.invalidate()}return ok},defineProperty(){throw new TypeError("Use property assignment")},setPrototypeOf(){throw new TypeError("Protected value")},preventExtensions(){throw new TypeError("Protected value")},deleteProperty(t,k){if(blocked.has(k))throw Error("Reserved property");const before=t[k],exists=Object.hasOwn(t,k),ok=Reflect.deleteProperty(t,k);if(ok&&exists&&current(path,t)){changed(node,[...path,k],before,undefined);if(node.isConnected)root.invalidate()}return ok}});cache.set(v,p);return p}
+  const state={root,list:[],parent:null,boundsHit:!!types.get(type).boundsHitTest,hasStroke:hasStroke(raw),clipPath:raw.clipPath,nativeSrc};
+  const node=new Proxy(raw,{get(t,k,r){if(k==='src'&&state.nativeSrc)return state.nativeSrc;const v=Reflect.get(t,k,r);return Object.hasOwn(t,k)?nested(v,[k]):v},set(t,k,v){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=k==='src'&&state.nativeSrc?state.nativeSrc:t[k];let after,ok;if(k==='src'&&nativeSourceType(v)){state.nativeSrc=v;delete t.src;after=v;ok=true}else{if(k==='src')state.nativeSrc=undefined;after=copy(v);ok=Reflect.set(t,k,after)}if(ok&&!Object.is(before,after)){if(k==='stroke'||k==='strokeStyle')state.hasStroke=hasStroke(raw);if(k==='clipPath')state.clipPath=after;changed(node,[k],before,after);if(node.isConnected)root.invalidate()}return ok},defineProperty(){throw new TypeError("Use property assignment")},setPrototypeOf(){throw new TypeError("Protected node")},preventExtensions(){throw new TypeError("Protected node")},deleteProperty(t,k){if(blocked.has(k)||k in types.get(type))throw new Error('Reserved property');const before=k==='src'&&state.nativeSrc?state.nativeSrc:t[k],exists=k==='src'?!!state.nativeSrc||Object.hasOwn(t,k):Object.hasOwn(t,k);if(k==='src')state.nativeSrc=undefined;const ok=Reflect.deleteProperty(t,k);if(ok&&exists){if(k==='stroke'||k==='strokeStyle')state.hasStroke=hasStroke(raw);if(k==='clipPath')state.clipPath=undefined;changed(node,[k],before,undefined);if(node.isConnected)root.invalidate()}return ok}});
+  owners.set(node,state);
+  for(const c of children||[])node.appendChild(root.createElement(c.type,c));
+  return node
+ },
  elementsFromPoint(x,y,first=false){const r=surfaceRect();if(r){if(!r.width||!r.height||x<r.left||x>r.left+r.width||y<r.top||y>r.top+r.height)return [];x=(x-r.left)*canvas.width/r.width;y=(y-r.top)*canvas.height/r.height}const hits=[];function insideClips(clips){if(!ctx)return true;for(const clip of clips){const p=inversePoint(clip.matrix,x,y);if(!p)return false;ctx.save();try{ctx.beginPath();buildCommands(ctx,clip.commands);if(!ctx.isPointInPath(...p,clip.fillRule||'nonzero'))return false}finally{ctx.restore()}}return true}function visit(n,parentMatrix,clips=noClips){const state=owners.get(n);if(n.hidden||n.pointerEvents==='none')return;const m=mul(parentMatrix,matrix(n));if(clips.length&&!insideClips(clips))return;let childClips=clips;const clipPath=state.clipPath;if(clipPath){const clip={matrix:m,commands:clipPath.commands||clipPath,fillRule:clipPath.fillRule};childClips=[...clips,clip];if(ctx&&!insideClips(childClips))return}const list=state.list;for(let i=list.length-1;i>=0;i--){visit(list[i],m,childClips);if(first&&hits.length)return}const p=inversePoint(m,x,y),b=n.localBounds?.(ctx,runtime);if(p&&b){const boundsHit=state.boundsHit,inside=p[0]>=Math.min(b[0],b[2])&&p[0]<=Math.max(b[0],b[2])&&p[1]>=Math.min(b[1],b[3])&&p[1]<=Math.max(b[1],b[3]);let hit=inside&&(n.type!=='rectangle'||hasFill(n));if(boundsHit&&!hit&&ctx&&n.buildPath&&state.hasStroke){const pad=Object.hasOwn(n,'strokeWidth')?num(n.strokeWidth,1)/2:1,near=p[0]>=Math.min(b[0],b[2])-pad&&p[0]<=Math.max(b[0],b[2])+pad&&p[1]>=Math.min(b[1],b[3])-pad&&p[1]<=Math.max(b[1],b[3])+pad;if(near&&hasStroke(n))hit=CanvasObject.containsPoint.call(n,...p,ctx,runtime,b)}else if(!boundsHit&&n.containsPoint)hit=n.containsPoint(...p,ctx,runtime,b);if(hit)hits.push(n)}}const list=owners.get(root).list;for(let i=list.length-1;i>=0;i--){visit(list[i],[1,0,0,1,0,0]);if(first&&hits.length)break}return hits},
  elementFromPoint(x,y){return this.elementsFromPoint(x,y,true)[0]||null},
  invalidate(target){if(!ctx||destroyed)return;if(pending===null){pendingTarget=target;pendingFull=target===undefined;pending=requestAnimationFrame(()=>{const drawTarget=pendingFull?undefined:pendingTarget;pending=null;pendingTarget=undefined;pendingFull=false;root.redraw(drawTarget)});return}if(target===undefined){pendingTarget=undefined;pendingFull=true}else if(!pendingFull)pendingTarget=target},

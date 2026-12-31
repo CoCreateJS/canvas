@@ -198,7 +198,19 @@ Failed resources settle without rejecting readiness. Discovered resources stay c
 
 ## Video compositions
 
-The `image` and `video` graphical types share native source drawing for HTML images, HTML videos and Canvas elements. Use `src: 'selector:#preview'` for an explicit selector with either type; image and Canvas selectors work through `image`, and video selectors work through either type. Existing unprefixed video selectors such as `#movie` remain supported. Selectors resolve against the HTML document that owns the Canvas surface on every redraw, so targets may be inserted, removed or replaced. Selectors do not cross document boundaries.
+The `image` and `video` graphical types share native source drawing for HTML images, HTML videos and Canvas elements. Their `src` property also accepts the native objects directly, preserving the original object identity:
+
+```js
+const image = canvas.canvasDocument.createElement('image', { src: sourceCanvas });
+const video = canvas.canvasDocument.createElement('video', { src: videoElement });
+image.src = replacementImage;
+```
+
+Direct references support `HTMLImageElement`, `SVGImageElement`, `HTMLVideoElement`, `HTMLCanvasElement`, `OffscreenCanvas`, `ImageBitmap` and `VideoFrame` when the browser can draw them. Native source replacement works through property assignment and `setValue()`; `setAttribute()` keeps its DOM-style string conversion. `node.src` returns the supplied native object; assigning a string restores the existing URL or selector behavior. Canvas does not copy, close, pause, retarget, or otherwise take ownership of supplied media. Detached nodes keep their source as their `src` property for as long as the node itself remains reachable.
+
+In-memory `cloneNode()` and `importNode()` preserve direct source references and renew Canvas node IDs. Native objects cannot be represented in JSON, so `toJSON()` omits a direct native `src` property. Reconstructed JSON keeps the other serializable properties but has no source; use a URL or selector string for portable serialized compositions. Direct `Blob` and `File` values are not supported.
+
+Use `src: 'selector:#preview'` for an explicit selector with either type; image and Canvas selectors work through `image`, and video selectors work through either type. Existing unprefixed video selectors such as `#movie` remain supported. Selectors resolve against the HTML document that owns the Canvas surface on every redraw, so targets may be inserted, removed or replaced. Selectors do not cross document boundaries.
 
 Video URLs use the explicit `url:` prefix, for example `src: 'url:/media/video.mp4'`, `src: 'url:https://example.com/video.mp4'`, or a `url:` prefixed Blob or data URL. Ordinary unprefixed video strings remain selectors to preserve compatibility. URL resources create one native video element per document and source URL. Canvas waits for drawable frame data or a loading error through the existing document readiness promise. It does not call `play()`; the native video remains paused until the application starts playback.
 
