@@ -137,7 +137,94 @@ try {
     ok(canonical(restored.toJSON()) === canonical(saved), 'all native types, clipping, path and paint values round-trip');
     ok(restored.querySelector('#path-commands').commands.length === commandPath.commands.length, 'all Canvas path commands serialize');
     ok(restored.querySelector('#group-child').parentElement.id === 'group', 'hierarchy reconstructs');
-    return `PASS: ${cases.length} graphical objects, shared properties, path commands, rendering pixels, reactivity, geometry, transforms, hits and serialization`;
+    // Native video frames without external media or codec fixtures.
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument;
+    const surface = doc.createElement('canvas');
+    surface.width = 64;
+    surface.height = 48;
+    doc.body.appendChild(surface);
+    const videoScene = CoCreate.canvas.createDocument(surface);
+    const videoNode = videoScene.createElement('video', {
+      id: 'movie', src: '#movie-source', x: 4, y: 5, width: 24, height: 20
+    });
+    videoScene.appendChild(videoNode);
+    const videoPixel = () => [...surface.getContext('2d').getImageData(10, 10, 1, 1).data];
+    const blank = message => { videoScene.redraw(); ok(videoPixel()[3] === 0, message); };
+    const streams = [];
+    const videos = [];
+    async function makeVideo(color) {
+      const source = doc.createElement('canvas');
+      source.width = source.height = 32;
+      const context = source.getContext('2d');
+      context.fillStyle = color;
+      context.fillRect(0, 0, 32, 32);
+      const stream = source.captureStream(15);
+      streams.push(stream);
+      const video = doc.createElement('video');
+      videos.push(video);
+      video.id = 'movie-source';
+      video.muted = true;
+      video.playsInline = true;
+      doc.body.appendChild(video);
+      video.srcObject = stream;
+      await video.play();
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Video frame timeout')), 5000);
+        video.requestVideoFrameCallback(() => { clearTimeout(timer); resolve(); });
+      });
+      video.pause();
+      return video;
+    }
+    try {
+      blank('missing video source draws nothing');
+      const unready = doc.createElement('video');
+      unready.id = 'movie-source';
+      doc.body.appendChild(unready);
+      blank('unready video draws nothing');
+      unready.remove();
+      const wrong = doc.createElement('div');
+      wrong.id = 'movie-source';
+      doc.body.appendChild(wrong);
+      blank('non-video source draws nothing');
+      wrong.remove();
+      const first = await makeVideo('#ff0000');
+      videoScene.redraw();
+      ok(videoPixel()[0] > 200 && videoPixel()[1] < 40, 'native video frame renders in surface owner document');
+      const bounds = videoNode.getBoundingClientRect();
+      ok(Math.abs(bounds.width - 24) < 1 && Math.abs(bounds.height - 20) < 1, 'video geometry');
+      ok(videoScene.elementFromPoint(bounds.left + 6, bounds.top + 5) === videoNode, 'video bounds hit test');
+      const savedVideo = videoScene.toJSON();
+      const restoredVideo = CoCreate.canvas.createDocument();
+      restoredVideo.load(savedVideo);
+      ok(canonical(restoredVideo.toJSON()) === canonical(savedVideo), 'video serialization round trip without surface');
+      ok(videoNode.cloneNode().src === '#movie-source', 'video clone retains selector');
+      const imported = restoredVideo.importNode(videoNode);
+      ok(imported.type === 'video' && imported.src === '#movie-source', 'video import retains selector');
+      videoNode.src = '[';
+      blank('invalid selector draws nothing');
+      videoNode.src = '#movie-source';
+      for (const width of [0, -1, 'invalid']) {
+        videoNode.width = width;
+        blank('invalid video width draws nothing');
+      }
+      videoNode.width = 24;
+      first.remove();
+      blank('removed video source draws nothing');
+      const second = await makeVideo('#0000ff');
+      videoScene.redraw();
+      ok(videoPixel()[2] > 200 && videoPixel()[0] < 40, 'replacement video resolves without replacing graphical node');
+      ok(videoScene.querySelector('#movie') === videoNode, 'video node identity preserved');
+      second.remove();
+      blank('removed replacement draws nothing');
+    } finally {
+      videoScene.destroy();
+      for (const video of videos) { video.pause(); video.srcObject = null; video.remove(); }
+      for (const stream of streams) for (const track of stream.getTracks()) track.stop();
+      frame.remove();
+    }
+    return `PASS: ${cases.length} graphical objects plus native video, shared properties, path commands, rendering pixels, reactivity, geometry, transforms, hits and serialization`;
   });
   console.log(result);
 } finally {
