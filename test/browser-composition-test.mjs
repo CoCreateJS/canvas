@@ -279,6 +279,103 @@ try {
   assert.deepEqual(precedence.full, [0, 204, 68, 255], 'newer full redraw wins over pending target');
   assert.deepEqual(precedence.mutation, [0, 0, 255, 255], 'mutation invalidation wins over pending target');
   console.log('PASS: pending resource settlement preserves newer target, full redraw, and mutation precedence');
+
+  let accessorStarted;
+  let releaseAccessor;
+  const accessorRequestStarted = new Promise(resolve => { accessorStarted = resolve; });
+  const accessorGate = new Promise(resolve => { releaseAccessor = resolve; });
+  await page.route('**/cv37-accessor.svg', async route => {
+    accessorStarted();
+    await accessorGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#35aacc"/></svg>'
+    });
+  });
+  await page.evaluate(() => {
+    const surface = document.createElement('canvas');
+    surface.width = surface.height = 8;
+    document.querySelector('#delayed').appendChild(surface);
+    const doc = CoCreate.canvas.initElement(surface, { width: 8, height: 8, objects: [] }).canvasDocument;
+    const image = doc.createElement('image', { src: 'http://127.0.0.1/cv37-accessor.svg', width: 8, height: 8 });
+    doc.appendChild(image);
+    const source = image.source;
+    let settled = false;
+    const readiness = Promise.all([doc.ready, doc.ready]).then(() => { settled = true; });
+    window.__cv37Accessor = { image, source, readiness, isPending: () => !settled };
+  });
+  await accessorRequestStarted;
+  const accessorPendingAndStable = await page.evaluate(() => {
+    const state = window.__cv37Accessor;
+    return state.isPending() && state.source === state.image.source && state.source?.tagName === 'IMG';
+  });
+  assert.equal(accessorPendingAndStable, true, 'source accessor keeps the same pending native resource and document readiness pending');
+  releaseAccessor();
+  const accessorSettled = await page.evaluate(async () => {
+    await window.__cv37Accessor.readiness;
+    return !window.__cv37Accessor.isPending();
+  });
+  assert.equal(accessorSettled, true, 'resources discovered through source participate in concurrent document readiness');
+
+  const ownership = await page.evaluate(async () => {
+    const headless = CoCreate.canvas.createDocument();
+    await headless.ready;
+    const emptySurface = document.createElement('canvas');
+    const empty = CoCreate.canvas.createDocument(emptySurface);
+    await Promise.all([empty.ready, empty.ready]);
+    const surface = document.createElement('canvas');
+    const external = document.createElement('video');
+    surface.width = surface.height = 4;
+    const doc = CoCreate.canvas.createDocument(surface);
+    const node = doc.createElement('video', { src: external, width: 4, height: 4 });
+    doc.appendChild(node);
+    doc.redraw();
+    await doc.ready;
+    return { headless: !!headless, empty: !!empty, externalIdentity: node.source === external };
+  });
+  assert.deepEqual(ownership, { headless: true, empty: true, externalIdentity: true }, 'headless, empty and externally owned sources do not block readiness');
+
+  let destructionStarted;
+  let releaseDestruction;
+  const destructionRequestStarted = new Promise(resolve => { destructionStarted = resolve; });
+  const destructionGate = new Promise(resolve => { releaseDestruction = resolve; });
+  await page.route('**/cv37-destroy.svg', async route => {
+    destructionStarted();
+    await destructionGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#ff0088"/></svg>'
+    });
+  });
+  await page.evaluate(() => {
+    const surface = document.createElement('canvas');
+    surface.width = surface.height = 8;
+    document.querySelector('#delayed').appendChild(surface);
+    const doc = CoCreate.canvas.initElement(surface, { width: 8, height: 8, objects: [] }).canvasDocument;
+    const image = doc.createElement('image', { src: 'http://127.0.0.1/cv37-destroy.svg', width: 8, height: 8 });
+    doc.appendChild(image);
+    doc.redraw(image);
+    window.__cv37Destroyed = { surface, doc, image, ready: doc.ready };
+  });
+  await destructionRequestStarted;
+  const destroyedReady = await page.evaluate(async () => {
+    const state = window.__cv37Destroyed;
+    state.doc.destroy();
+    await state.ready;
+    return state.image.source === null;
+  });
+  assert.equal(destroyedReady, true, 'destroy settles pending readiness and removes the internally managed source');
+  releaseDestruction();
+  await page.waitForTimeout(50);
+  const staleCallbackWasInert = await page.evaluate(() => {
+    const state = window.__cv37Destroyed;
+    const pixel = state.surface.getContext('2d').getImageData(1, 1, 1, 1).data;
+    return pixel[3] === 0;
+  });
+  assert.equal(staleCallbackWasInert, true, 'late image response cannot recreate a destroyed rendering target');
+  console.log('PASS: accessor and external-source readiness, pending destruction, and stale completion safety');
 } finally {
   await browser.close();
 }

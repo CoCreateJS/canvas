@@ -196,7 +196,7 @@ await canvas.canvasDocument.ready;
 const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 ```
 
-Failed resources settle without rejecting readiness. Discovered resources stay cached for the document lifetime. A removed or replaced pending resource can still delay readiness, and a stalled image, pattern or internally loaded video request can keep it pending. Hidden resources are discovered when rendering or another existing resource consumer reaches them; readiness cannot anticipate an unencountered detached target. Resource settlement preserves the applicable target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable version of this workflow.
+Failed resources settle without rejecting readiness. Discovered resources stay cached for the document lifetime. Accessing an image or video node's synchronous `source` can discover an internally managed resource, which then participates in document readiness. Direct native sources remain application-managed and do not delay readiness. A removed or replaced pending resource can still delay readiness, and a stalled image, pattern or internally loaded video request can keep it pending. Hidden resources are discovered when rendering or another existing resource consumer reaches them; readiness cannot anticipate an unencountered detached target. Resource settlement preserves the applicable target unless a newer redraw or mutation invalidation takes precedence. See [`demo/reusable-compositions.html`](demo/reusable-compositions.html) for a runnable version of this workflow.
 
 ## Video compositions
 
