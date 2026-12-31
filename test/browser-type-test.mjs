@@ -489,6 +489,15 @@ try {
       ok(patternReplacement.fill.src === 'selector:#canvas-source', 'nested property assignment replaces native pattern source with a selector string');
       delete patternReplacement.fill.src;
       ok(patternReplacement.fill.src === undefined && !Object.hasOwn(patternReplacement.toJSON().fill, 'src'), 'nested pattern source removal clears the declaration and JSON value');
+      CoCreate.canvas.register('custom-pattern-copy-probe', { draw() {}, localBounds() { return [0, 0, 1, 1]; } });
+      const customPatternSource = { type: 'pattern', src: nativeCanvas, repetition: 'repeat' };
+      const customPatternNode = videoScene.createElement('custom-pattern-copy-probe', { textureDeclaration: customPatternSource });
+      customPatternSource.repetition = 'no-repeat';
+      ok(customPatternNode.textureDeclaration.src === nativeCanvas && customPatternNode.textureDeclaration.repetition === 'repeat', 'custom graphical properties isolate serializable pattern fields and preserve arbitrary nested native source identity');
+      const customPatternClone = customPatternNode.cloneNode();
+      const customPatternImport = CoCreate.canvas.createDocument().importNode(customPatternNode);
+      ok(customPatternClone.textureDeclaration.src === nativeCanvas && customPatternImport.textureDeclaration.src === nativeCanvas, 'custom pattern properties preserve native identity through shallow clone and import');
+      ok(!Object.hasOwn(customPatternNode.toJSON().textureDeclaration, 'src'), 'custom pattern serialization omits the native source while retaining serializable declaration fields');
       const replaceNode = videoScene.createElement('image', { src: nativeImage, x: 0, y: 36 });
       videoScene.appendChild(replaceNode);
       const sourceObserver = new CoCreate.canvas.CanvasMutationObserver(() => {});
