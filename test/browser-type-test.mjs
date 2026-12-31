@@ -244,7 +244,7 @@ try {
       constructor() { super(); imageCreations++; }
     };
     const sourceCanvas = document.createElement('canvas');
-    sourceCanvas.width = 56;
+    sourceCanvas.width = 80;
     sourceCanvas.height = 12;
     const sourceDocument = CoCreate.canvas.createDocument(sourceCanvas);
     const dataSourceCanvas = document.createElement('canvas');
@@ -258,10 +258,12 @@ try {
     const sourceNodes = [
       sourceDocument.createElement('image', { x: 0, width: 8, height: 8, src: 'http://canvas.test/assets/shared.svg' }),
       sourceDocument.createElement('image', { x: 12, width: 8, height: 8, src: 'shared.svg' }),
-      sourceDocument.createElement('image', { x: 24, width: 8, height: 8, src: dataSource }),
-      sourceDocument.createElement('image', { x: 36, width: 8, height: 8, src: blobSource }),
+      sourceDocument.createElement('image', { x: 24, width: 8, height: 8, src: './shared.svg' }),
+      sourceDocument.createElement('image', { x: 36, width: 8, height: 8, src: dataSource }),
+      sourceDocument.createElement('image', { x: 48, width: 8, height: 8, src: blobSource }),
+      sourceDocument.createElement('image', { x: 60, width: 8, height: 8, src: 'http://canvas.test/assets/shared.svg#icon' }),
       sourceDocument.createElement('rectangle', {
-        x: 48, width: 8, height: 8,
+        x: 72, width: 8, height: 8,
         fill: { type: 'pattern', src: dataSource, repetition: 'repeat' }
       })
     ];
@@ -270,13 +272,70 @@ try {
     await sourceDocument.ready;
     sourceDocument.redraw();
     const sourceContext = sourceCanvas.getContext('2d');
-    for (const x of [4, 16, 28, 40, 52])
+    for (const x of [4, 16, 28, 40, 52, 64, 76])
       ok(sourceContext.getImageData(x, 4, 1, 1).data[3] === 255, `source at x=${x} renders`);
-    ok(imageCreations === 4, 'image and pattern references to the same URL reuse one cached native image');
+    ok(imageCreations === 6, 'image and pattern references to the same URL reuse one cached native image');
+    ok(sourceNodes[5].src === 'http://canvas.test/assets/shared.svg#icon', 'image URL fragments remain URL fragments');
     sourceDocument.destroy();
     ok((await fetch(blobSource)).ok, 'Canvas does not revoke an externally created Blob URL');
     URL.revokeObjectURL(blobSource);
+
+    const nativeImage = document.createElement('img');
+    nativeImage.id = 'source-image';
+    const nativeVideo = document.createElement('video');
+    nativeVideo.id = 'legacy-video';
+    nativeVideo.className = 'active';
+    const nativeCanvas = document.createElement('canvas');
+    nativeCanvas.id = 'source-canvas';
+    document.body.append(nativeImage, nativeVideo, nativeCanvas);
+    window.__resolvedSources = Object.create(null);
+    CoCreate.canvas.register('source-probe', {
+      draw(_context, runtime) {
+        window.__resolvedSources[this.id] = runtime.source(this.src, this.sourceType);
+      },
+      localBounds() { return [0, 0, 1, 1]; }
+    });
+    const probeSurface = document.createElement('canvas');
+    const probeDocument = CoCreate.canvas.createDocument(probeSurface);
+    const probe = (id, src, sourceType = 'image') => {
+      const node = probeDocument.createElement('source-probe', { id, src, sourceType });
+      probeDocument.appendChild(node);
+      return node;
+    };
+    probe('selected-image', 'selector:#source-image');
+    probe('selected-video', 'selector:video.active', 'video');
+    probe('selected-canvas', 'selector:#source-canvas');
+    probe('legacy-video', '#legacy-video', 'video');
+    probe('missing', 'selector:#missing');
+    probe('invalid', 'selector:[');
+    probe('empty-selector', 'selector:');
+    probe('video-url', 'url:https://media.test/movie.mp4#t=1', 'video');
+    probeDocument.redraw();
+    ok(window.__resolvedSources['selected-image'] === nativeImage, 'explicit selector returns the original HTMLImageElement');
+    ok(window.__resolvedSources['selected-video'] === nativeVideo, 'explicit CSS selector returns the original HTMLVideoElement');
+    ok(window.__resolvedSources['selected-canvas'] === nativeCanvas, 'explicit selector returns the original HTMLCanvasElement');
+    ok(window.__resolvedSources['legacy-video'] === nativeVideo, 'unprefixed video selector remains compatible');
+    ok(window.__resolvedSources.missing === null && window.__resolvedSources.invalid === null && window.__resolvedSources['empty-selector'] === null, 'missing and invalid explicit selectors resolve nonfatally');
+    ok(window.__resolvedSources['video-url']?.kind === 'url' && window.__resolvedSources['video-url']?.url === 'https://media.test/movie.mp4#t=1', 'url: classifies future video URL sources without loading them');
+    const firstTarget = document.createElement('canvas');
+    firstTarget.id = 'dynamic-source';
+    document.body.append(firstTarget);
+    const dynamicProbe = probe('dynamic', 'selector:#dynamic-source');
+    probeDocument.redraw();
+    ok(window.__resolvedSources.dynamic === firstTarget, 'selector resolves a target inserted after document creation');
+    firstTarget.remove();
+    probeDocument.redraw();
+    ok(window.__resolvedSources.dynamic === null, 'selector stops resolving a removed target');
+    const replacementTarget = document.createElement('canvas');
+    replacementTarget.id = 'dynamic-source';
+    document.body.append(replacementTarget);
+    probeDocument.redraw(dynamicProbe);
+    ok(window.__resolvedSources.dynamic === replacementTarget, 'targeted redraw resolves a replacement selector target');
+    ok(imageCreations === 6, 'selector and video URL resolution create no image requests');
     window.Image = NativeImage;
+    probeDocument.destroy();
+    for (const element of [nativeImage, nativeVideo, nativeCanvas, replacementTarget]) element.remove();
+    delete window.__resolvedSources;
     return `PASS: ${cases.length} graphical objects plus native video and URL sources, shared properties, path commands, rendering pixels, reactivity, geometry, transforms, hits and serialization`;
   });
   console.log(result);
